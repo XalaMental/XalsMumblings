@@ -1,0 +1,15 @@
+## Interface: 16001
+## Title: Xal's Mumblings
+## Version: @project-version@
+## Notes: One chat that stays out of your way: channel letters, message pills, whisper circles.
+## Author: XalaMental
+## X-License: All Rights Reserved
+## X-Curse-Project-ID: 1652359
+## SavedVariables: XalsMumblingsDB
+## SavedVariablesPerCharacter: XalsMumblingsCharDB
+## IconTexture: Interface\AddOns\XalsMumblings\Icon.png
+
+Core.lua
+Dock.lua
+Panel.lua
+Settings.lua
