@@ -1,5 +1,25 @@
 # Xal's Mumblings - Changelog
 
+## 1.1.0 - December 11, 2026
+
+---
+
+This update adds a Loot tab that quietly collects what you pick up and pops out the good stuff, makes links in chat actually work, and fixes a handful of annoyances, including the cursor landing in the chat box every time you log in. Thanks for being part of the Xal family.
+
+### 🆕 New
+- A Loot tab (the L letter) that collects only what you get: loot, currency, experience, honor, reputation and gold. Green, rare, epic and better items pop out, everything else stays quiet
+- Links in chat work: click a quest, item or spell link to open it, or hover it to see its tooltip
+- Whisper circles have a small x to close them (right-click works too), and only pulse and count while something is unread
+- [w] and [inv] now sit at the end of every other player's line
+
+### ⚙️ Changed
+- Messages hug their text, up to the width you set, then wrap
+- The Loot tab's settings list only loot types
+
+### 🔧 Fixed
+- The cursor no longer lands in the chat box when you log in
+- Message types you switch off on a tab now disappear from that tab right away, including lines already there
+
 ## 1.0.0 - December 11, 2026
 
 ---
