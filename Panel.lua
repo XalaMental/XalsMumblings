@@ -40,6 +40,12 @@ local function over(frame)
     return false
 end
 
+-- Hide the hover buttons once the mouse is on neither the pill nor one of its buttons.
+function P.hideActs(p)
+    if over(p) or over(p.copy) then return end
+    p.copy:Hide()
+end
+
 local function newPill()
     local p = CreateFrame("Frame", nil, UIParent)
     p.shape = ns.Shape(p, 25)
@@ -82,16 +88,45 @@ local function newPill()
     p.copy:SetScript("OnLeave", function(self)
         local pill = self:GetParent()
         pill.copyShape:SetColors(C.bg, C.line)
-        if not over(pill) then self:Hide() end
+        P.hideActs(pill)
     end)
     p.copy:SetScript("OnClick", function(self)
         local pill = self:GetParent()
         if pill.copyText then P:ShowCopy(pill, pill.copyText) end
     end)
 
+    -- every other player's line ends with [whisper] [invite] links inside the bubble, always showing
+    local function actBtn(text, w, onClick)
+        local b = CreateFrame("Button", nil, p)
+        b:SetSize(w, 16)
+        b.fs = b:CreateFontString(nil, "OVERLAY")
+        b.fs:SetFont(ns.FONTS .. "FiraSans-Medium.ttf", 12, "")
+        b.fs:SetPoint("LEFT")
+        b.fs:SetTextColor(C.acc[1], C.acc[2], C.acc[3])
+        b.fs:SetText("[" .. text .. "]")
+        b:Hide()
+        b:SetScript("OnEnter", function(self) self.fs:SetTextColor(1, 1, 1) end)
+        b:SetScript("OnLeave", function(self) self.fs:SetTextColor(C.acc[1], C.acc[2], C.acc[3]) end)
+        b:SetScript("OnClick", onClick)
+        return b
+    end
+    p.wBtn = actBtn("w", 22, function(self) P:WhisperFromPill(self:GetParent()) end)
+    p.invBtn = actBtn("inv", 34, function(self) P:InviteFromPill(self:GetParent()) end)
+
+    -- watches the mouse while it is over a bubble that holds links, to show the link's tooltip
+    p.hov = CreateFrame("Frame", nil, p)
+    p.hov:Hide()
+    p.hov:SetScript("OnUpdate", function(self) P.HoverLinks(self:GetParent()) end)
+
     p:EnableMouse(true)
-    p:SetScript("OnEnter", function(self) if self.copyText then self.copy:Show() end end)
-    p:SetScript("OnLeave", function(self) if not over(self.copy) then self.copy:Hide() end end)
+    p:SetScript("OnEnter", function(self)
+        if self.copyText then self.copy:Show() end
+        if self.linkBody then self.hov:Show() end
+    end)
+    p:SetScript("OnLeave", function(self)
+        P.hideActs(self)
+        if not over(self) then P.StopHover(self) end
+    end)
     p:EnableMouseWheel(true)
     p:SetScript("OnMouseWheel", function(_, d) P:Scroll(d) end)
     return p
@@ -104,15 +139,164 @@ local function acquire()
 end
 
 local function release(p)
+    P.StopHover(p)
+    p.hov:Hide()
     p:SetScript("OnUpdate", nil)
     p:SetScript("OnMouseUp", nil)
     p:Hide()
     p:SetAlpha(1)
     p:ClearAllPoints()
     p.copy:Hide()
-    p.copyText = nil
+    p.wBtn:Hide()
+    p.invBtn:Hide()
+    p.copyText, p.lfg, p.who, p.whoCls, p.whoLvl, p.linkBody = nil, nil, nil, nil, nil, nil
     p.isToast, p.retracting, p.k, p.conv = nil, nil, nil, nil
     P.pool[#P.pool + 1] = p
+end
+
+-- A line that is someone looking for a group: "LFM", "LFG", "LF tank", "looking for", "need a healer".
+function P.LooksLikeGroupPost(text)
+    if type(text) ~= "string" then return false end
+    local s = text:lower()
+    if s:find("%f[%w]lf%d*m%f[%W]") or s:find("%f[%w]lfg%f[%W]") or s:find("%f[%w]lf%f[%W]") or s:find("looking for") then return true end
+    return s:find("%f[%w]need%f[%W]") and (s:find("tank") or s:find("heal") or s:find("%f[%w]dps%f[%W]")) and true or false
+end
+
+-- Three or more of the same movement key, or four or more characters made only of W A S D.
+function P.LooksLikeRunning(text)
+    local s = (text or ""):lower()
+    if #s < 3 then return false end
+    if s:find("^[wasd]+$") then
+        if #s >= 4 then return true end
+        return s:sub(1, 1) == s:sub(2, 2) and s:sub(2, 2) == s:sub(3, 3)
+    end
+    return false
+end
+
+function P:WhisperFromPill(p)
+    if not p.who then return end
+    local c = ns.GetConvo("w:" .. p.whoShort, { name = p.whoShort, cls = p.whoCls, lvl = p.whoLvl })
+    self:OpenConvo(c)
+end
+
+function P:InviteFromPill(p)
+    if not p.who then return end
+    if C_PartyInfo and C_PartyInfo.InviteUnit then C_PartyInfo.InviteUnit(p.who) elseif InviteUnit then InviteUnit(p.who) end
+end
+
+-- Width of a line of text as it will look, measured on a spare text object that never has a width set,
+-- with colour codes and link markup taken out.
+local function plainText(text)
+    local s = (text or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("|H.-|h", ""):gsub("|h", ""):gsub("|T.-|t", "")
+    return s
+end
+
+local function measureText(font, size, text)
+    local M = P.meas
+    if not M then
+        M = UIParent:CreateFontString(nil, "OVERLAY")
+        M:Hide()
+        P.meas = M
+    end
+    M:SetFont(font, size, "")
+    M:SetWordWrap(false)
+    M:SetText(plainText(text))
+    return M:GetStringWidth(), M
+end
+
+-- Which link (quest, item, spell...) sits under the mouse in a pill's text. Works out where the words fall
+-- line by line, the same way the text wraps, then finds the letter under the cursor.
+local function linkUnderMouse(p)
+    local body = p.linkBody
+    if not body then return end
+    local s = body:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("|T.-|t", "")
+    local plain, ranges, pos = "", {}, 1
+    while true do
+        local a, b, link, txt = s:find("|H(.-)|h(.-)|h", pos)
+        if not a then plain = plain .. s:sub(pos) break end
+        plain = plain .. s:sub(pos, a - 1)
+        ranges[#ranges + 1] = { from = #plain + 1, to = #plain + #txt, link = link, text = txt }
+        plain = plain .. txt
+        pos = b + 1
+    end
+    if #ranges == 0 then return end
+
+    local scale = p.tx:GetEffectiveScale()
+    local cx, cy = GetCursorPosition()
+    local x, y = cx / scale - p.tx:GetLeft(), p.tx:GetTop() - cy / scale
+    if x < 0 or y < 0 then return end
+
+    local _, M = measureText(ns.MsgFontFile(), ns.db.size, "Ag")
+    local lineH = math.max(M:GetStringHeight(), 1)
+    local lineNo = math.floor(y / lineH) + 1
+    local limit = p.tx:GetWidth()
+
+    -- break the text into lines, word by word
+    local lines, cur = {}, nil
+    for ws, word, we in plain:gmatch("()(%S+)()") do
+        if not cur then
+            cur = { s = ws, e = we - 1 }
+        else
+            M:SetText(plain:sub(cur.s, we - 1))
+            if M:GetStringWidth() > limit then
+                lines[#lines + 1] = cur
+                cur = { s = ws, e = we - 1 }
+            else
+                cur.e = we - 1
+            end
+        end
+    end
+    if cur then lines[#lines + 1] = cur end
+    local line = lines[lineNo]
+    if not line then return end
+
+    local idx = line.e
+    for c = line.s, line.e do
+        M:SetText(plain:sub(line.s, c))
+        if M:GetStringWidth() >= x then idx = c break end
+    end
+    if x > 0 then
+        M:SetText(plain:sub(line.s, line.e))
+        if x > M:GetStringWidth() then return end
+    end
+    for _, r in ipairs(ranges) do
+        if idx >= r.from and idx <= r.to then return r end
+    end
+end
+
+function P.StopHover(p)
+    if p.hovLink then
+        p.hovLink = nil
+        if GameTooltip:GetOwner() == p then GameTooltip:Hide() end
+    end
+end
+
+-- Show the link's tooltip while the mouse rests on it, hide it when the mouse moves off.
+function P.HoverLinks(p)
+    if not over(p) then P.StopHover(p) return end
+    local r = linkUnderMouse(p)
+    local link = r and r.link or nil
+    if link == p.hovLink then return end
+    if p.hovLink and GameTooltip:GetOwner() == p then GameTooltip:Hide() end
+    p.hovLink = link
+    if link then
+        GameTooltip:SetOwner(p, "ANCHOR_CURSOR")
+        local ok, err = pcall(GameTooltip.SetHyperlink, GameTooltip, link)
+        if not ok then
+            GameTooltip:ClearLines()
+            GameTooltip:AddLine(r.text)
+            GameTooltip:AddLine(tostring(err), 1, 0.3, 0.3, true)
+        end
+        GameTooltip:Show()
+    end
+end
+
+-- Click on a pill: if a link is under the mouse, open it the way the normal chat would.
+function P.ClickLink(p, button)
+    local r = linkUnderMouse(p)
+    if not r then return false end
+    SetItemRef(r.link, "|H" .. r.link .. "|h" .. r.text .. "|h", button or "LeftButton")
+    return true
 end
 
 -- Fill a pill with a message (or a person entry) and size it from the player's settings.
@@ -165,25 +349,69 @@ local function fillPill(p, k, m, opts)
     p.tx:SetTextColor(bodyColor[1], bodyColor[2], bodyColor[3])
     local body = opts.person and (m.body or "") or (m.t or "")
     p.tx:SetText(body)
+    p.linkBody = (not opts.person and body:find("|H", 1, true)) and body or nil
+    if p.linkBody then
+        p:SetScript("OnMouseUp", function(self, button) P.ClickLink(self, button) end)
+        p.hov:Show()
+    else
+        p.hov:Hide()
+    end
 
     -- measure
     local nameW, clsW, tsW = p.name:GetStringWidth(), p.cls:GetStringWidth(), p.ts:GetStringWidth()
     local headerW = (showChip and chipW + 6 or 0) + nameW + (clsW > 0 and clsW + 7 or 0) + (tsW > 0 and tsW + 7 or 0)
     local contentW
     local cap = math.floor(UIParent:GetWidth() * 0.55)
+    -- [whisper] [invite] go on the end of every other player's line
+    local hasLinks = db.lfgButtons ~= false and not opts.person and not m.me and not m.sys and not m.bn and m.w and true or false
+    local LINKS_W, LINKS_GAP = 22 + 5 + 34, 8
     if db.widthMode == "fixed" then
-        contentW = math.max(60, db.fixedWidth - 71)
+        -- the fixed width is only the maximum: the bubble hugs the text (and links) until it hits it, then wraps
+        local maxW = math.max(60, db.fixedWidth - 71)
+        local natural = measureText(font, size, body)
+        local want = natural + (hasLinks and (LINKS_GAP + LINKS_W) or 0)
+        contentW = math.min(maxW, math.max(headerW, want))
         p.tx:SetWordWrap(true)
-        p.tx:SetWidth(contentW)
+        p.tx:SetWidth(math.max(contentW, 20))
     else
-        p.tx:SetWordWrap(false)
-        p.tx:SetWidth(0)
-        local natural = p.tx:GetStringWidth()
+        local natural = measureText(font, size, body)
         contentW = math.max(headerW, math.min(natural, cap))
+        if hasLinks and natural + LINKS_GAP + LINKS_W <= cap then
+            contentW = math.max(contentW, natural + LINKS_GAP + LINKS_W)
+        end
         p.tx:SetWordWrap(true)
         p.tx:SetWidth(math.max(contentW, 20))
     end
     local textH = math.max(p.tx:GetStringHeight(), size)
+
+    -- find where the last line of text ends, so the links can sit right after it
+    local linkX, linkY, linkRow = 0, 0, false
+    if hasLinks then
+        local _, M = measureText(font, size, "Ag")
+        local lineH = math.max(M:GetStringHeight(), 1)
+        local limit = p.tx:GetWidth()
+        local lines, line, lastW = 1, "", 0
+        for word in plainText(body):gmatch("%S+") do
+            local try = line == "" and word or (line .. " " .. word)
+            M:SetText(try)
+            local tw = M:GetStringWidth()
+            if tw > limit and line ~= "" then
+                lines = lines + 1
+                line = word
+                M:SetText(word)
+                tw = M:GetStringWidth()
+            else
+                line = try
+            end
+            lastW = tw
+        end
+        local engineLines = math.floor(p.tx:GetStringHeight() / lineH + 0.5)
+        if lines == engineLines and lastW + LINKS_GAP + LINKS_W <= limit then
+            linkX, linkY = lastW + LINKS_GAP, -(textH - lineH)
+        else
+            linkRow = true
+        end
+    end
     local headH = math.max(16, p.name:GetStringHeight())
 
     local x0 = 8 + 34 + 11
@@ -201,9 +429,32 @@ local function fillPill(p, k, m, opts)
     p.tx:SetPoint("TOPLEFT", p, "TOPLEFT", x0, -(7 + headH + 2))
 
     local w = x0 + contentW + 18
-    local h = math.max(50, 7 + headH + 2 + textH + 8)
-    p:SetSize(w, h)
     p.copyText = (not opts.person and not opts.noCopy) and ((m.w or "?") .. ": " .. (m.t or "")) or nil
+    p.lfg = nil
+    p.wBtn:Hide()
+    p.invBtn:Hide()
+    local linkH = 0
+    if hasLinks then
+        p.lfg = true
+        p.who, p.whoCls, p.whoLvl = m.full or m.w, m.cls, m.lvl
+        p.whoShort = m.w
+        if linkRow then linkH = 18 end
+    end
+    local h = math.max(50, 7 + headH + 2 + textH + linkH + 8)
+    if p.lfg then
+        p.wBtn:ClearAllPoints()
+        if linkRow then
+            p.wBtn:SetPoint("TOPLEFT", p.tx, "BOTTOMLEFT", 0, -2)
+        else
+            p.wBtn:SetPoint("TOPLEFT", p.tx, "TOPLEFT", linkX, linkY)
+        end
+        p.invBtn:ClearAllPoints()
+        p.invBtn:SetPoint("LEFT", p.wBtn, "RIGHT", 5, 0)
+        p.wBtn:Show()
+        p.invBtn:Show()
+        w = math.max(w, x0 + LINKS_W + 18)
+    end
+    p:SetSize(w, h)
     return w, h
 end
 
@@ -287,7 +538,16 @@ function P:Init()
         P:StopTyping()
     end)
     edit.box:SetScript("OnEscapePressed", function() P:StopTyping() end)
-    edit.box:SetScript("OnTextChanged", function(_, user) if user then P:Touch() end end)
+    edit.box:SetScript("OnTextChanged", function(b, user)
+        if not user then return end
+        -- "www" / "wwaa": you meant to run, not chat. Drop the text and close the bar.
+        if ns.db.moveGuard ~= false and P.LooksLikeRunning(b:GetText()) then
+            b:SetText("")
+            P:StopTyping()
+            return
+        end
+        P:Touch()
+    end)
     edit:Hide()
     self.edit = edit
 
@@ -470,7 +730,7 @@ function P:Render()
     local picked = {}
     for i = #list, 1, -1 do
         local m = list[i]
-        if k ~= "whisper" or (self.target and m.conv == self.target.key) then
+        if (k ~= "whisper" or (self.target and m.conv == self.target.key)) and ns.SourceOn(k, m) then
             picked[#picked + 1] = m
             if #picked >= LOG_MAX then break end
         end
@@ -504,7 +764,8 @@ function P:Toast(k, m)
     p.k, p.conv, p.isToast = k, m.conv, true
     p.tok = (p.tok or 0) + 1
     local tok = p.tok
-    p:SetScript("OnMouseUp", function()
+    p:SetScript("OnMouseUp", function(pill, button)
+        if P.ClickLink(pill, button) then return end
         if k == "whisper" and m.conv and ns.convos[m.conv] then P:OpenConvo(ns.convos[m.conv]) else P:ClickLetter(k) end
     end)
     p:SetAlpha(0)
@@ -638,7 +899,7 @@ function P:OpenConvo(c)
     self.target, self.listKind = c, nil
     ns.unread.whisper = math.max(0, ns.unread.whisper - (c.unread or 0))
     c.unread = 0
-    if ns.Dock then ns.Dock:ClearWhisper(c.key) end
+    if ns.Dock then ns.Dock:WhisperCircle({ conv = c.key }) end
     if ns.lastUnreadConvo == c.key then
         ns.lastUnreadConvo = nil
         for key, cv in pairs(ns.convos) do if (cv.unread or 0) > 0 then ns.lastUnreadConvo = key end end
@@ -655,7 +916,16 @@ function P:ClickLetter(k)
         if ns.unread.whisper > 0 and ns.lastUnreadConvo and ns.convos[ns.lastUnreadConvo] then
             self:OpenConvo(ns.convos[ns.lastUnreadConvo])
         else
+            -- leaving whatever chat was open (General, Trade...) so its pills don't sit over the F / G buttons
+            -- the letters are left exactly as they were and collapse on their own when idle
+            self:StopTyping()
+            openCommon(self, "whisper")
+            self.target, self.listKind = nil, nil
+            self:ClearRows()
+            self:Layout()
+            ns.Dock:Refresh()
             self:ShowSubs()
+            self:Touch()
         end
         return
     end
@@ -782,8 +1052,17 @@ end
 --  * Blizzard keeps an idle box on screen in its default "IM" chat style; the "classic" style only shows it while typing.
 --  * WhisperMessenger takes the player's real chat keys with an override binding on the OPENCHAT action.
 local lastTake = 0
+local loginAt = GetTime()   -- Blizzard shows its box while the game loads; that is not you pressing Enter
 local function takeOver(eb)
     if not ns.db or not ns.db.hideBlizzard or not P.frame or P.typing then return end
+    if GetTime() - loginAt < 6 then
+        -- still loading in: close Blizzard's box and stay out of the way
+        C_Timer.After(0, function()
+            if ChatFrameUtil and ChatFrameUtil.DeactivateChat then pcall(ChatFrameUtil.DeactivateChat, eb)
+            elseif ChatEdit_DeactivateChat then pcall(ChatEdit_DeactivateChat, eb) end
+        end)
+        return
+    end
     if type(eb) ~= "table" or not eb.GetName then return end
     local name = eb:GetName()
     if not name or not name:find("^ChatFrame%d+EditBox$") then return end
@@ -791,6 +1070,12 @@ local function takeOver(eb)
     if now - lastTake < 0.15 then return end
     lastTake = now
     C_Timer.After(0, function()   -- next frame, outside Blizzard's own call
+        -- only when you really opened it: a box that is shown but not waiting for typing is just closed
+        if eb.HasFocus and not eb:HasFocus() then
+            if ChatFrameUtil and ChatFrameUtil.DeactivateChat then pcall(ChatFrameUtil.DeactivateChat, eb)
+            elseif ChatEdit_DeactivateChat then pcall(ChatEdit_DeactivateChat, eb) end
+            return
+        end
         local chatType = eb.GetAttribute and eb:GetAttribute("chatType")
         local tell = eb.GetAttribute and eb:GetAttribute("tellTarget")
         local typed = eb:GetText()
@@ -863,7 +1148,10 @@ function P:HookEnterKey()
     ev:RegisterEvent("PLAYER_REGEN_ENABLED")
     ev:RegisterEvent("UPDATE_BINDINGS")
     ev:RegisterEvent("PLAYER_ENTERING_WORLD")
-    ev:SetScript("OnEvent", function() ns.ApplyEnterKeys() end)
+    ev:SetScript("OnEvent", function(_, event)
+        if event == "PLAYER_ENTERING_WORLD" then loginAt = GetTime() end
+        ns.ApplyEnterKeys()
+    end)
     ns.ApplyEnterKeys()
 end
 ------------------------------------------------------------------ hiding the default chat window
