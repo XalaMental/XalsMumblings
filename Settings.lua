@@ -7,6 +7,46 @@ local function apply()
     if ns.Panel then ns.Panel:Rebuild() end
 end
 
+-- Width guide: a shaded block over where the chat sits, shown while the width slider is used ------
+local guide
+local guideTimer
+local function widthGuide(hold)
+    local P = ns.Panel
+    if not (P and P.frame) then return end
+    local db = ns.db
+    if not guide then
+        guide = CreateFrame("Frame", nil, UIParent)
+        guide:SetFrameStrata("HIGH")
+        guide.fill = guide:CreateTexture(nil, "BACKGROUND")
+        guide.fill:SetAllPoints()
+        guide.fill:SetColorTexture(0.5, 0.5, 0.55, 0.45)
+        guide.edge = guide:CreateTexture(nil, "BORDER")
+        guide.edge:SetColorTexture(C.acc[1], C.acc[2], C.acc[3], 0.9)
+        guide.edge:SetWidth(2)
+        guide.edge:SetPoint("TOPRIGHT")
+        guide.edge:SetPoint("BOTTOMRIGHT")
+        guide.base = guide:CreateTexture(nil, "BORDER")
+        guide.base:SetColorTexture(C.acc[1], C.acc[2], C.acc[3], 0.5)
+        guide.base:SetHeight(1)
+        guide.base:SetPoint("BOTTOMLEFT")
+        guide.base:SetPoint("BOTTOMRIGHT")
+        guide.fs = guide:CreateFontString(nil, "OVERLAY")
+        guide.fs:SetFont(ns.FONTS .. "FiraSans-Medium.ttf", 14, "")
+        guide.fs:SetTextColor(1, 0.86, 0.5)
+        guide.fs:SetPoint("TOP", guide, "TOP", 0, -12)
+    end
+    local w = db.fixedWidth
+    guide:ClearAllPoints()
+    guide:SetPoint("BOTTOMLEFT", P.frame, "BOTTOMLEFT", 0, 0)
+    guide:SetSize(w, P:MaxLogHeight() + 38 + 12)
+    guide.fs:SetText(w .. " px" .. (db.widthMode == "fixed" and "" or "  (Fixed mode only)"))
+    guide:Show()
+    if guideTimer then guideTimer:Cancel() guideTimer = nil end
+    if not hold then
+        guideTimer = C_Timer.NewTimer(1.5, function() guide:Hide() guideTimer = nil end)
+    end
+end
+
 local function makeButton(parent, text, w, onClick)
     local b = CreateFrame("Button", nil, parent)
     b:SetSize(w, 26)
@@ -288,9 +328,13 @@ local function buildTabs(ct, opts)
     typeHost:SetPoint("TOPLEFT", 0, -196)
     typeHost:SetSize(508, 900)
     local groupBtns = {}
+    local catLabels = {}
     local gy = 0
     for _, cat in ipairs(ns.GROUP_CATS) do
-        label(typeHost, cat[1], 13, C.acc[1], C.acc[2], C.acc[3]):SetPoint("TOPLEFT", 0, -gy)
+        local catLabel = label(typeHost, cat[1], 13, C.acc[1], C.acc[2], C.acc[3])
+        catLabel:SetPoint("TOPLEFT", 0, -gy)
+        catLabel.cat, catLabel.homeY = cat[1], gy
+        catLabels[#catLabels + 1] = catLabel
         gy = gy + 24
         local col = 0
         for _, g in ipairs(cat[2]) do
@@ -305,6 +349,7 @@ local function buildTabs(ct, opts)
                 end)
                 b.group = g[1]
                 b.baseText = g[2]
+                b.cat, b.homeCol, b.homeY = cat[1], col, gy
                 b:SetPoint("TOPLEFT", col * 170, -gy)
                 groupBtns[#groupBtns + 1] = b
                 col = col + 1
@@ -315,6 +360,7 @@ local function buildTabs(ct, opts)
         gy = gy + 8
     end
     local chanLabel = label(typeHost, "Channels", 13, C.acc[1], C.acc[2], C.acc[3])
+    local lootOnly = false
     chanLabel:SetPoint("TOPLEFT", 0, -gy)
     local chanBtns = {}
     local chanBase = gy + 24
@@ -347,6 +393,8 @@ local function buildTabs(ct, opts)
     addBox:SetScript("OnEnterPressed", addChannel)
     local function layoutChannels()
         for _, b in ipairs(chanBtns) do b:Hide() end
+        chanLabel:SetShown(not lootOnly)
+        if lootOnly then addHost:Hide() return end
         local cfg = db.tabs[selected]
         local isCustom = customEntry() ~= nil
         addHost:SetShown(isCustom)
@@ -397,16 +445,36 @@ local function buildTabs(ct, opts)
                 b.shape:SetColors(on and { b.col[1], b.col[2], b.col[3], 1 } or { b.col[1] * 0.5, b.col[2] * 0.5, b.col[3] * 0.5, 1 }, on and { 1, 1, 1, 1 } or b.col)
             end
         end
+        lootOnly = (selected == "loot")
+        sendHost:SetShown(not lootOnly)
         sendHost:ClearAllPoints()
         sendHost:SetPoint("TOPLEFT", d, "TOPLEFT", 0, t and -84 or 0)
         typeHost:ClearAllPoints()
-        typeHost:SetPoint("TOPLEFT", d, "TOPLEFT", 0, t and -196 or -112)
+        typeHost:SetPoint("TOPLEFT", d, "TOPLEFT", 0, lootOnly and 0 or (t and -196 or -112))
         local sk = sendKey(cfg)
         for _, b in ipairs(sendBtns) do b:SetOn(b.val == sk) end
+        -- The Loot tab only offers the reward types, listed from the top
+        for _, l in ipairs(catLabels) do
+            l:SetShown(not lootOnly or l.cat == "Rewards")
+            if lootOnly then l:ClearAllPoints(); l:SetPoint("TOPLEFT", 0, 0)
+            else l:ClearAllPoints(); l:SetPoint("TOPLEFT", 0, -l.homeY) end
+        end
+        local lootIdx = 0
         for _, b in ipairs(groupBtns) do
             local v = cfg.groups[b.group]
             b:SetOn(v and true or false)
             b.fs:SetText(b.baseText .. (v == "quiet" and " - quiet" or ""))
+            b:ClearAllPoints()
+            if lootOnly then
+                b:SetShown(b.cat == "Rewards")
+                if b.cat == "Rewards" then
+                    b:SetPoint("TOPLEFT", (lootIdx % 3) * 170, -(24 + math.floor(lootIdx / 3) * 30))
+                    lootIdx = lootIdx + 1
+                end
+            else
+                b:Show()
+                b:SetPoint("TOPLEFT", b.homeCol * 170, -b.homeY)
+            end
         end
         layoutChannels()
     end
@@ -525,8 +593,14 @@ local function build(host)
     fix:SetOn(db.widthMode == "fixed")
     desc(c1, "Dynamic grows with the message. Fixed keeps every pill that wide and wraps the text.", 16, -168)
     label(c1, "Fixed width", 13):SetPoint("TOPLEFT", 16, -214)
-    makeSlider(c1, 220, 600, 10, function() return db.fixedWidth end, function(v) db.fixedWidth = v apply() end, function(v) return v .. " px" end)
-        :SetPoint("TOPLEFT", 130, -216)
+    local wSlider
+    wSlider = makeSlider(c1, 220, 600, 10, function() return db.fixedWidth end, function(v) db.fixedWidth = v widthGuide(wSlider and (wSlider.dragging or wSlider:IsMouseOver())) apply() end, function(v) return v .. " px" end)
+    wSlider:SetPoint("TOPLEFT", 130, -216)
+    wSlider:HookScript("OnMouseDown", function(s) s.dragging = true widthGuide(true) end)
+    wSlider:HookScript("OnMouseUp", function(s) s.dragging = false widthGuide(wSlider:IsMouseOver()) end)
+    wSlider:HookScript("OnEnter", function() widthGuide(true) end)
+    wSlider:HookScript("OnLeave", function(s) if not s.dragging then widthGuide(false) end end)
+    c1:HookScript("OnHide", function() if guide then guide:Hide() end end)
 
     -- Timing
     local c2 = card(ct, 268, 180)
@@ -585,7 +659,35 @@ local function build(host)
     local openTabs = makeButton(c4, "Open tab settings", 150, function() ns.OpenTabSettings() end)
     openTabs:SetPoint("TOPLEFT", 16, -48)
     desc(c4, "Choose what each letter shows and make your own tabs. You can also right-click a letter on screen and pick Tab settings.", 16, -86)
-    ct:SetHeight(694 + 130 + 24)
+
+    -- Group finding
+    local c5 = card(ct, 840, 130)
+    label(c5, "Group finding", 14, C.acc[1], C.acc[2], C.acc[3]):SetPoint("TOPLEFT", 16, -14)
+    label(c5, "Whisper and Invite buttons", 13):SetPoint("TOPLEFT", 16, -56)
+    local lfg
+    lfg = makeButton(c5, db.lfgButtons ~= false and "On" or "Off", 80, function()
+        db.lfgButtons = not (db.lfgButtons ~= false)
+        lfg.fs:SetText(db.lfgButtons and "On" or "Off")
+        lfg:SetOn(db.lfgButtons)
+    end)
+    lfg:SetPoint("TOPLEFT", 240, -52)
+    lfg:SetOn(db.lfgButtons ~= false)
+    desc(c5, "Every line from another player ends with [w] and [inv] links inside the bubble.", 16, -90)
+
+    -- Typing
+    local c6 = card(ct, 986, 130)
+    label(c6, "Typing", 14, C.acc[1], C.acc[2], C.acc[3]):SetPoint("TOPLEFT", 16, -14)
+    label(c6, "Close the bar if you start running", 13):SetPoint("TOPLEFT", 16, -56)
+    local mg
+    mg = makeButton(c6, db.moveGuard ~= false and "On" or "Off", 80, function()
+        db.moveGuard = not (db.moveGuard ~= false)
+        mg.fs:SetText(db.moveGuard and "On" or "Off")
+        mg:SetOn(db.moveGuard)
+    end)
+    mg:SetPoint("TOPLEFT", 300, -52)
+    mg:SetOn(db.moveGuard ~= false)
+    desc(c6, "If the chat bar fills with www or wwaa because you forgot it was open, it clears and closes by itself.", 16, -90)
+    ct:SetHeight(986 + 130 + 24)
 end
 function ns.OpenSettings()
     if not ns.category then return end
