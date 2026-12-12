@@ -8,13 +8,14 @@ local FONTS = "Interface\\AddOns\\" .. ADDON .. "\\Fonts\\"
 ns.MEDIA, ns.FONTS = MEDIA, FONTS
 
 -- The five built-in letters, bottom to top. Players can add their own tabs after these.
-ns.BUILTIN = { "general", "trade", "guild", "party", "whisper" }
-ns.ORDER = { "general", "trade", "guild", "party", "whisper" }
+ns.BUILTIN = { "general", "trade", "guild", "party", "loot", "whisper" }
+ns.ORDER = { "general", "trade", "guild", "party", "loot", "whisper" }
 ns.CH = {
     general = { l = "G", c = { 0.72, 0.55, 0.22 }, name = "General", art = "General" },
     trade   = { l = "T", c = { 1.00, 0.75, 0.75 }, name = "Trade", art = "Trade" },
     guild   = { l = "G", c = { 0.25, 1.00, 0.25 }, name = "Guild", art = "Guild" },
     party   = { l = "P", c = { 0.67, 0.67, 1.00 }, name = "Party", art = "Party" },
+    loot    = { l = "L", c = { 1.00, 0.82, 0.20 }, name = "Loot", art = "Loot" },
     whisper = { l = "W", c = { 1.00, 0.50, 1.00 }, name = "Whisper", art = "Whisper" },
 }
 ns.BNET_BLUE = { 0, 0.71, 0.94 }
@@ -52,8 +53,9 @@ ns.GROUP_CATS = {
     } },
 }
 ns.GROUP_LABEL = {}
+ns.GROUP_BY_LABEL = {}
 for _, cat in ipairs(ns.GROUP_CATS) do
-    for _, g in ipairs(cat[2]) do ns.GROUP_LABEL[g[1]] = g[2] end
+    for _, g in ipairs(cat[2]) do ns.GROUP_LABEL[g[1]] = g[2]; ns.GROUP_BY_LABEL[g[2]] = g[1] end
 end
 -- Groups whose messages come from a named player or creature (the rest show their group name instead).
 ns.PLAYER_GROUPS = {
@@ -77,6 +79,8 @@ local function defaultTabs()
         guild   = { groups = { GUILD = true, OFFICER = true }, channels = {}, sendTo = "GUILD" },
         party   = { groups = { PARTY = true, PARTY_LEADER = true, RAID = true, RAID_LEADER = true, RAID_WARNING = true,
                                INSTANCE_CHAT = true, INSTANCE_CHAT_LEADER = true }, channels = {}, sendTo = "AUTO" },
+        loot    = { groups = { LOOT = "quiet", CURRENCY = "quiet", MONEY = "quiet", COMBAT_XP_GAIN = "quiet",
+                               COMBAT_HONOR_GAIN = "quiet", COMBAT_FACTION_CHANGE = "quiet" }, channels = {}, sendTo = "" },
         whisper = { groups = {}, channels = {}, sendTo = "WHISPER" },
     }
 end
@@ -100,10 +104,12 @@ ns.DEFAULTS = {
     logLines = 500,
     locked = true,
     hideBlizzard = true,
+    lfgButtons = true,
+    moveGuard = true,
     x = 70, y = 40,
 }
 
-ns.unread = { general = 0, trade = 0, guild = 0, party = 0, whisper = 0 }
+ns.unread = { general = 0, trade = 0, guild = 0, party = 0, loot = 0, whisper = 0 }
 ns.convos = {}      -- whisper conversations by key
 ns.levels = {}      -- short name -> { lvl, cls }
 ns.lastUnreadConvo = nil
@@ -236,6 +242,19 @@ function ns.AddMessage(k, m)
     list[#list + 1] = m
     trimLog(list, ns.db.logLines)
     if not (ns.Panel and ns.Panel.frame and ns.Dock and ns.Dock.anchor) then return end
+    -- every whisper, sent or received, keeps its circle until you close it yourself
+    if k == "whisper" and m.conv then
+        local c = ns.convos[m.conv]
+        if not m.me and not m.quiet and not ns.Panel:ShowsMessage(k, m) then
+            ns.unread[k] = (ns.unread[k] or 0) + 1
+            ns.lastUnreadConvo = m.conv
+            if c then c.unread = (c.unread or 0) + 1 end
+            ns.Dock:Refresh()
+        end
+        ns.Dock:WhisperCircle(m)
+        if ns.Panel:ShowsMessage(k, m) then ns.Panel:Append(k, m) end
+        return
+    end
     if ns.Panel:ShowsMessage(k, m) then
         ns.Panel:Append(k, m)
         return
@@ -252,7 +271,7 @@ function ns.AddMessage(k, m)
     if ns.Dock then ns.Dock:Refresh() end
     if k == "whisper" then
         if ns.Dock then ns.Dock:WhisperCircle(m) end
-    elseif ns.Panel and not m.sys then
+    elseif ns.Panel and (not m.sys or m.pop) then
         ns.Panel:Toast(k, m)
     end
 end
@@ -317,6 +336,17 @@ function ns.CanSend(k)
     return cfg and cfg.sendTo and cfg.sendTo ~= "" and true or false
 end
 
+-- Is the message's source (message type or channel) still switched on for this tab?
+-- Lines logged before it was switched off are hidden, not deleted.
+function ns.SourceOn(k, m)
+    local cfg = ns.db and ns.db.tabs and ns.db.tabs[k]
+    if not cfg or k == "whisper" then return true end
+    local kind, id = m.srcKind, m.src
+    if not kind and m.sys then kind, id = "groups", ns.GROUP_BY_LABEL[m.w] end
+    if not kind or not id then return true end
+    return (cfg[kind] and cfg[kind][id]) and true or false
+end
+
 -- kind = "groups" or "channels", id = the group or channel; a tab can mark that source quiet
 local function addToTabs(tabs, m, kind, id)
     if not tabs then return end
@@ -326,7 +356,9 @@ local function addToTabs(tabs, m, kind, id)
             done[k] = true
             local cfg = ns.db.tabs[k]
             local quiet = cfg and kind and cfg[kind] and cfg[kind][id] == "quiet" or nil
-            ns.AddMessage(k, { w = m.w, cls = m.cls, lvl = m.lvl, t = m.t, ts = m.ts, me = m.me, sys = m.sys, quiet = quiet })
+            if m.pop then quiet = nil end   -- green-or-better loot always pops up
+            ns.AddMessage(k, { w = m.w, cls = m.cls, lvl = m.lvl, t = m.t, ts = m.ts, me = m.me, sys = m.sys, full = m.full, quiet = quiet,
+                               srcKind = kind, src = id, pop = m.pop })
         end
     end
 end
@@ -339,19 +371,40 @@ local function fromPlayer(tabs, author, guid, text, kind, id)
     local known = ns.levels[name]
     local cls = classFromGUID(guid) or (known and known.cls)
     addToTabs(tabs, { w = name, cls = cls, lvl = known and known.lvl, t = text, ts = time(),
-                      me = (name == UnitName("player")) }, kind, id)
+                      me = (name == UnitName("player")), full = author }, kind, id)
 end
 
 local H = {}
 
 -- Every Blizzard chat event that belongs to a message group some tab shows comes through here.
 local EVENT_GROUP = {}
+-- Item colours for green quality and better
+local GOOD_LOOT = { ["1eff00"] = true, ["0070dd"] = true, ["a335ee"] = true, ["ff8000"] = true, ["e6cc80"] = true, ["00ccff"] = true }
+local function isGoodLoot(text)
+    for col in text:gmatch("|c%x%x(%x%x%x%x%x%x)|Hitem") do
+        if GOOD_LOOT[col:lower()] then return true end
+    end
+    return false
+end
+local function isMyLoot(text, author)
+    if readable(author) and type(author) == "string" and author ~= "" then
+        return ns.Short(author) == UnitName("player")
+    end
+    return text:find("^You ") ~= nil
+end
+
 local function groupHandler(event)
     return function(text, author, _, chanStr, _, _, _, _, chanName, _, _, guid)
         local group = EVENT_GROUP[event]
         local tabs = ns.groupTabs and ns.groupTabs[group]
         if not tabs then return end
         if not readable(text) then return end
+        if group == "LOOT" then
+            -- only what you pick up yourself; green or better also pops up
+            if not isMyLoot(text, author) then return end
+            addToTabs(tabs, { w = ns.GROUP_LABEL[group], t = text, ts = time(), sys = true, pop = isGoodLoot(text) }, "groups", group)
+            return
+        end
         if ns.PLAYER_GROUPS[group] and readable(author) and type(author) == "string" and author ~= "" then
             fromPlayer(tabs, author, guid, text, "groups", group)
         else
