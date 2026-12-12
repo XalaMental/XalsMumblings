@@ -14,8 +14,8 @@ read_globals = {
     "IsInGuild", "GetNumGuildMembers", "GetGuildRosterInfo", "IsInRaid", "IsInGroup", "LE_PARTY_CATEGORY_INSTANCE",
     "GetChannelList", "SendChatMessage", "BNSendWhisper", "BNGetNumFriends",
     "RAID_CLASS_COLORS", "LOCALIZED_CLASS_NAMES_MALE", "LOCALIZED_CLASS_NAMES_FEMALE",
-    "ChatFrame1EditBox", "DEFAULT_CHAT_FRAME", "ChatEdit_SendText", "ChatEdit_GetActiveWindow", "ChatEdit_DeactivateChat", "ChatEdit_ActivateChat", "SetOverrideBindingClick", "ClearOverrideBindings", "InCombatLockdown", "GetBindingKey", "GetChannelName", "UISpecialFrames", "GameTooltip", "GetChannelList", "ChatTypeGroup", "C_Club", "EventRegistry", "SetCVar", "GetCVar",
-    "ChatFrameUtil", "ChatFrame_OpenChat", "NUM_CHAT_WINDOWS", "MouseIsOver", "IsControlKeyDown",
+    "ChatFrame1EditBox", "DEFAULT_CHAT_FRAME", "ChatEdit_SendText", "ChatEdit_GetActiveWindow", "ChatEdit_DeactivateChat", "ChatEdit_ActivateChat", "SetOverrideBindingClick", "ClearOverrideBindings", "InCombatLockdown", "GetBindingKey", "GetChannelName", "C_PartyInfo", "InviteUnit","UISpecialFrames", "GameTooltip", "GetChannelList", "ChatTypeGroup", "C_Club", "EventRegistry", "SetCVar", "GetCVar",
+    "ChatFrameUtil", "ChatFrame_OpenChat", "NUM_CHAT_WINDOWS", "MouseIsOver", "IsControlKeyDown", "GetCursorPosition", "SetItemRef",
 }
 
 max_line_length = false
