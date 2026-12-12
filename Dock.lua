@@ -192,10 +192,29 @@ function Dock:WhisperCircle(m)
         b.count:SetPoint("LEFT", b, "RIGHT", 7, 0)
         b.pulse = bounce(b, 1, 0.45, 0.5)
         b.key = key
-        b:SetScript("OnClick", function(s)
+        b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+        b:SetScript("OnClick", function(s, btn)
+            if btn == "RightButton" then Dock:CloseWhisper(s.key) return end
             local cv = ns.convos[s.key]
             if cv then ns.Panel:OpenConvo(cv) else Dock:ClearWhisper(s.key) end
         end)
+        -- small x on hover closes the circle (right-click does the same)
+        b.close = CreateFrame("Button", nil, b)
+        b.close:SetSize(18, 18)
+        b.close:SetPoint("CENTER", b, "TOPRIGHT", -3, -3)
+        b.close:SetFrameLevel(b:GetFrameLevel() + 2)
+        b.close.shape = ns.Shape(b.close, 9)
+        b.close.shape:SetColors({ 0.05, 0.05, 0.055, 1 }, { 0.62, 0.62, 0.68, 1 })
+        b.close.fs = b.close:CreateFontString(nil, "OVERLAY")
+        b.close.fs:SetFont(ns.FONTS .. "FiraSans-Medium.ttf", 12, "")
+        b.close.fs:SetPoint("CENTER", 0, 1)
+        b.close.fs:SetTextColor(0.85, 0.85, 0.9)
+        b.close.fs:SetText("x")
+        b.close:Hide()
+        b.close:SetScript("OnClick", function(s) Dock:CloseWhisper(s:GetParent().key) end)
+        b.close:SetScript("OnLeave", function(s) if not s:GetParent():IsMouseOver() then s:Hide() end end)
+        b:SetScript("OnEnter", function(s) s.close:Show() end)
+        b:SetScript("OnLeave", function(s) if not s.close:IsMouseOver() then s.close:Hide() end end)
         self.circles[key] = b
     end
     local col = c and c.cls and RAID_CLASS_COLORS and RAID_CLASS_COLORS[c.cls]
@@ -203,11 +222,34 @@ function Dock:WhisperCircle(m)
     b.shape:SetColors({ col[1] * 0.35, col[2] * 0.35, col[3] * 0.35, 1 }, col)
     b.text:SetText(initials(c, m))
     b.text:SetTextColor(col[1], col[2], col[3])
-    b.count:SetText((c and c.unread) or 1)
+    local unread = (c and c.unread) or 0
+    b.count:SetText(unread > 0 and unread or "")
     b.count:SetTextColor(col[1], col[2], col[3])
     b:Show()
-    if not b.pulse:IsPlaying() then b.pulse:Play() end
+    -- pulses and counts only while something is unread; once read it sits quietly until closed
+    if unread > 0 then
+        if not b.pulse:IsPlaying() then b.pulse:Play() end
+    else
+        b.pulse:Stop()
+        b:SetAlpha(1)
+    end
     self:PlaceCircles()
+end
+
+-- Close a whisper circle yourself: anything unread there counts as read.
+function Dock:CloseWhisper(key)
+    local c = ns.convos[key]
+    if c and (c.unread or 0) > 0 then
+        ns.unread.whisper = math.max(0, ns.unread.whisper - c.unread)
+        c.unread = 0
+        if ns.lastUnreadConvo == key then
+            ns.lastUnreadConvo = nil
+            for k2, cv in pairs(ns.convos) do if (cv.unread or 0) > 0 then ns.lastUnreadConvo = k2 end end
+        end
+        if ns.Panel then ns.Panel:ClearToasts("whisper", key) end
+    end
+    self:ClearWhisper(key)
+    self:Refresh()
 end
 
 function Dock:ClearWhisper(key)
