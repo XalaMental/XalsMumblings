@@ -6,6 +6,7 @@ ns.Dock = Dock
 local C = ns.COLORS
 
 local STEP = 46
+local LETTER_X = 50   -- the letters stand in their own column, to the right of the bubble
 
 local function bounce(frame, from, to, dur)
     local ag = frame:CreateAnimationGroup()
@@ -19,32 +20,36 @@ end
 local function makeLetter(parent, k)
     local ch = ns.CH[k]
     local b = CreateFrame("Button", nil, parent)
-    b:SetSize(40, 40)
+    b:SetSize(42, 40)
     b.shape = ns.Shape(b, 20)
     b.shape:SetColors(C.bg, C.line)
     if ch.art then
+        -- the original hand-made letter picture
         b.fs = b:CreateTexture(nil, "OVERLAY")
         b.fs:SetTexture(ns.MEDIA .. "Letter_" .. ch.art)
         b.fs:SetSize(32, 32)
         b.fs:SetPoint("CENTER", b, "CENTER", 0, 0)
     else
         b.fs = b:CreateFontString(nil, "OVERLAY")
-        b.fs:SetFont(ns.FONTS .. "FiraSans-Medium.ttf", (#ch.l > 1) and 15 or 20, "OUTLINE")
+        b.fs:SetFont(ns.LETTER_FONT, (#ch.l > 1) and 18 or 26, "OUTLINE")
         b.fs:SetPoint("CENTER", b, "CENTER", 0, 0)
         b.fs:SetText(ch.l)
         b.fs:SetTextColor(ch.c[1], ch.c[2], ch.c[3])
     end
     b.count = b:CreateFontString(nil, "OVERLAY")
-    b.count:SetFont(ns.FONTS .. "FiraSans-Medium.ttf", 15, "OUTLINE")
-    b.count:SetPoint("RIGHT", b, "LEFT", -7, 0)
+    b.count:SetFont(ns.FONTS .. "FiraSans-Medium.ttf", 13, "")
+    b.count:SetPoint("LEFT", b, "LEFT", 9, 0)
     b.count:SetTextColor(ch.c[1], ch.c[2], ch.c[3])
     b.flash = bounce(b, 1, 0.4, 0.5)
     b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
     b:SetScript("OnClick", function(self, btn)
         if btn == "RightButton" then Dock:ShowContext(self) else ns.Panel:ClickLetter(k) end
     end)
-    b:SetScript("OnEnter", function(self) self.shape:SetColors(C.bgOn, ch.c) end)
-    b:SetScript("OnLeave", function(self) Dock:Paint(k) end)
+    b:SetScript("OnEnter", function(self)
+        self.shape:SetColors(C.bgOn, ch.c)
+        if not self.flash:IsPlaying() then self:SetAlpha(1) end
+    end)
+    b:SetScript("OnLeave", function() Dock:Paint(k) end)
     b.key = k
     return b
 end
@@ -54,6 +59,42 @@ function Dock:Paint(k)
     if not b then return end
     local isOpen = ns.Panel and ns.Panel.open == k
     if isOpen then b.shape:SetColors(C.bgOn, ns.CH[k].c) else b.shape:SetColors(C.bg, C.line) end
+    -- a letter set to fade sits quietly until you open it or something arrives for it
+    if not b.flash:IsPlaying() then
+        local faded = ns.db.faded and ns.db.faded[k] and not isOpen and (ns.unread[k] or 0) == 0
+        b:SetAlpha(faded and 0.18 or 1)
+    end
+end
+
+-- Letters set to fade sit above the ones that don't; the ones that stay lit keep the bottom.
+local function orderedKeys()
+    local lit, dim = {}, {}
+    for _, k in ipairs(ns.ORDER) do
+        if ns.db.faded and ns.db.faded[k] then dim[#dim + 1] = k else lit[#lit + 1] = k end
+    end
+    for _, k in ipairs(dim) do lit[#lit + 1] = k end
+    return lit
+end
+
+-- A soft glow on the bubble, used by the setup walkthrough.
+function Dock:GlowBubble(on)
+    local b = self.bubble
+    if not b then return end
+    if not b.glow then
+        b.glow = b:CreateTexture(nil, "BACKGROUND", nil, -2)
+        b.glow:SetTexture(ns.MEDIA .. "Disc")
+        b.glow:SetPoint("TOPLEFT", b, "TOPLEFT", -10, 10)
+        b.glow:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", 10, -10)
+        b.glow:SetVertexColor(C.acc[1], C.acc[2], C.acc[3], 0.55)
+        b.glowAnim = bounce(b, 1, 0.55, 0.7)
+    end
+    b.glow:SetShown(on and true or false)
+    if on then
+        if not b.glowAnim:IsPlaying() then b.glowAnim:Play() end
+    else
+        b.glowAnim:Stop()
+        b:SetAlpha(1)
+    end
 end
 
 function Dock:Init()
@@ -80,7 +121,7 @@ function Dock:Init()
     bub:SetScript("OnLeave", function(s) s.shape:SetColors(C.bg, C.line) end)
     bub:RegisterForClicks("LeftButtonUp", "RightButtonUp")
     bub:SetScript("OnClick", function(btnFrame, btn)
-        if btn == "RightButton" then Dock:ShowContext(btnFrame) else Dock:ShowMenu() end
+        if btn == "RightButton" then Dock:ShowContext(btnFrame) else Dock:ToggleTuck() end
     end)
     self.bubble = bub
 
@@ -263,7 +304,7 @@ function Dock:ClearWhisper(key)
 end
 
 function Dock:PlaceCircles()
-    local y = (self.shown or 1) * STEP + 4
+    local y = STEP + 4   -- whisper circles stack above the bubble, the letters have their own column
     local keys = {}
     for key in pairs(self.circles) do keys[#keys + 1] = key end
     table.sort(keys)
@@ -335,49 +376,52 @@ function Dock:HideContext()
     if self.ctx then self.ctx:Hide() end
     if self.catcher then self.catcher:Hide() end
 end
--- Bubble click: fan out every letter for a few seconds.
-function Dock:ShowMenu()
-    self.menu = true
-    self.menuTok = (self.menuTok or 0) + 1
-    local tok = self.menuTok
+-- Bubble click: the letters fall into the bubble (nothing shows), or come back out.
+-- While they are tucked in, a letter still pops out when something arrives for it.
+function Dock:ToggleTuck()
+    ns.db.tucked = not ns.db.tucked
+    if ns.db.tucked and ns.Panel and ns.Panel.open then ns.Panel:Close() end
     self:Refresh()
-    C_Timer.After(6, function()
-        if self.menuTok == tok then
-            self.menu = false
-            self:Refresh()
-        end
-    end)
 end
 
 function Dock:Refresh()
     if not self.anchor then return end
     local open = ns.Panel and ns.Panel.open
-    local all = self.menu or open
-    local y, any = 0, false
-    for _, k in ipairs(ns.ORDER) do
+    local tucked = ns.db.tucked
+    local y = 0
+    for _, k in ipairs(orderedKeys()) do
         local b = self.letters[k]
         local n = ns.unread[k] or 0
-        if all or n > 0 then
-            b:ClearAllPoints()
-            b:SetPoint("BOTTOMLEFT", self.anchor, "BOTTOMLEFT", 0, y)
-            b:Show()
-            y = y + STEP
-            any = true
-        else
-            b:Hide()
+        if b then
+            if (not tucked) or n > 0 or open == k then
+                b:ClearAllPoints()
+                b:SetPoint("BOTTOMLEFT", self.anchor, "BOTTOMLEFT", LETTER_X, y)
+                b:Show()
+                y = y + STEP
+            else
+                b:Hide()
+            end
+            if n > 0 then
+                b.count:SetText(n)
+                b.count:Show()
+                -- the number sits inside the button, left of the letter, and the button grows to hold it
+                local cw = b.count:GetStringWidth()
+                b:SetWidth(48 + cw)
+                b.fs:ClearAllPoints()
+                b.fs:SetPoint("CENTER", b, "LEFT", 26 + cw, 0)
+                if not b.flash:IsPlaying() then b.flash:Play() end
+            else
+                b.count:Hide()
+                b:SetWidth(42)
+                b.fs:ClearAllPoints()
+                b.fs:SetPoint("CENTER", b, "CENTER", 0, 0)
+                b.flash:Stop()
+                b:SetAlpha(1)
+            end
+            self:Paint(k)
         end
-        if n > 0 then
-            b.count:SetText(n)
-            b.count:Show()
-            if not b.flash:IsPlaying() then b.flash:Play() end
-        else
-            b.count:Hide()
-            b.flash:Stop()
-            b:SetAlpha(1)
-        end
-        self:Paint(k)
     end
-    self.bubble:SetShown(not any)
+    self.bubble:Show()
     self.shown = (y > 0) and (y / STEP) or 1
     self:PlaceCircles()
 end
