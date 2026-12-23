@@ -1,5 +1,33 @@
 # Xal's Mumblings - Changelog
 
+## 1.2.0 - December 23, 2026
+
+---
+
+This update changes how the chat sits on your screen. The bubble now stands on its own with your channel letters in a column beside it, every message wears its channel's color, and a short setup walks you through the settings the first time you log in. I also added a spam filter, so Main and Trade can stay about real talk. Thanks for being part of the Xal family.
+
+### 🛡 Spam filter
+- Turn it on in Settings to hide repeated ads and words you never want to see in Main and Trade
+
+### 🆕 New
+- Channel letters stand in a column beside the chat bubble. Click the bubble to tuck them all away, and a letter pops back out when a message arrives for it. With the letters out, the chat you opened stays open
+- A setup walkthrough the first time you log in, and any time you type /mum setup: where it sits, hiding the Blizzard chat window, which letters stay lit, text, timing and loot
+- Letters you untick fade out instead of going away. They still work and light up when something arrives
+- A round handle at the end of the typing box: drag it to set the widest a message can be
+- Text size and font drop-downs, with a live preview. Fonts that other addons add to the game show up too
+- Loot settings for every kind of item (leather, cloth, ore and stone, herbs, and more), with a Show and a Pop-up box each, saved separately for each character
+- Every setting in Tab settings is now a plain checkbox
+
+### ⚙️ Changed
+- General is now Main, with the letter M
+- Every letter is written in its channel's color, and so is the circle on each message, with a faint matching edge on the message
+- The small channel tag next to a name takes the class color, and levels show like Shaman <24>
+- Only whole messages show, and the chat and pop-ups never rise past the top letter
+- The width you set with the round handle is now the widest a message can be. Short messages stay as short as their words
+
+### 🔧 Fixed
+- A very long message no longer stretches the chat up the screen
+
 ## 1.1.0 - December 11, 2026
 
 ---
