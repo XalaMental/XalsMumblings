@@ -11,7 +11,7 @@ ns.MEDIA, ns.FONTS = MEDIA, FONTS
 ns.BUILTIN = { "general", "trade", "guild", "party", "loot", "whisper" }
 ns.ORDER = { "general", "trade", "guild", "party", "loot", "whisper" }
 ns.CH = {
-    general = { l = "G", c = { 0.72, 0.55, 0.22 }, name = "General", art = "General" },
+    general = { l = "M", c = { 0.72, 0.55, 0.22 }, name = "Main", art = "Main" },
     trade   = { l = "T", c = { 1.00, 0.75, 0.75 }, name = "Trade", art = "Trade" },
     guild   = { l = "G", c = { 0.25, 1.00, 0.25 }, name = "Guild", art = "Guild" },
     party   = { l = "P", c = { 0.67, 0.67, 1.00 }, name = "Party", art = "Party" },
@@ -74,7 +74,7 @@ ns.TAB_COLORS = {
 -- What each built-in tab shows and where typed text goes, until the player changes it.
 local function defaultTabs()
     return {
-        general = { groups = {}, channels = { general = true }, sendTo = "CHANNEL:general" },
+        general = { groups = { SAY = true }, channels = { general = true }, sendTo = "CHANNEL:general" },
         trade   = { groups = {}, channels = { trade = true }, sendTo = "CHANNEL:trade" },
         guild   = { groups = { GUILD = true, OFFICER = true }, channels = {}, sendTo = "GUILD" },
         party   = { groups = { PARTY = true, PARTY_LEADER = true, RAID = true, RAID_LEADER = true, RAID_WARNING = true,
@@ -86,23 +86,62 @@ local function defaultTabs()
 end
 
 -- Message fonts players can pick from.
+ns.FONT_STYLES = { "Clean", "Serif", "Script", "Fantasy", "Western", "Fun" }
 ns.MSG_FONTS = {
-    { key = "fira",    name = "Fira Sans",       file = FONTS .. "FiraSans-Medium.ttf" },
-    { key = "inter",   name = "Inter",           file = FONTS .. "Inter-Regular.ttf" },
-    { key = "intersb", name = "Inter SemiBold",  file = FONTS .. "Inter-SemiBold.ttf" },
-    { key = "simply",  name = "Simply Sans",     file = FONTS .. "CustomFont.ttf" },
+    { key = "fira", name = "Fira Sans", style = "Clean", file = FONTS .. "FiraSans-Medium.ttf" },
+    { key = "inter", name = "Inter", style = "Clean", file = FONTS .. "Inter-Regular.ttf" },
+    { key = "intersb", name = "Inter SemiBold", style = "Clean", file = FONTS .. "Inter-SemiBold.ttf" },
+    { key = "simply", name = "Simply Sans", style = "Clean", file = FONTS .. "CustomFont.ttf" },
+    { key = "salsa", name = "Salsa", style = "Clean", file = FONTS .. "Salsa.ttf" },
+    { key = "hansa", name = "Hansa", style = "Clean", file = FONTS .. "Hansa.ttf" },
+    { key = "gravity", name = "Gravity", style = "Clean", file = FONTS .. "Gravity.ttf" },
+    { key = "cinzelbold", name = "Cinzel Bold", style = "Serif", file = FONTS .. "CinzelBold.ttf" },
+    { key = "oldenburg", name = "Oldenburg", style = "Serif", file = FONTS .. "Oldenburg.ttf" },
+    { key = "margot", name = "Margot", style = "Serif", file = FONTS .. "Margot.ttf" },
+    { key = "roskell", name = "Roskell", style = "Serif", file = FONTS .. "Roskell.ttf" },
+    { key = "chronicle", name = "Chronicle", style = "Serif", file = FONTS .. "Chronicle.ttf", spacing = 0.38 },
+    { key = "reclame", name = "Reclame", style = "Serif", file = FONTS .. "Reclame.ttf" },
+    { key = "glowingmidnight", name = "Glowing Midnight", style = "Script", file = FONTS .. "GlowingMidnight.ttf" },
+    { key = "aetherius", name = "Aetherius", style = "Script", file = FONTS .. "Aetherius.ttf" },
+    { key = "greetings", name = "Greetings", style = "Script", file = FONTS .. "Greetings.ttf" },
+    { key = "lilly", name = "Lilly", style = "Script", file = FONTS .. "Lilly.ttf" },
+    { key = "mistress", name = "Mistress", style = "Script", file = FONTS .. "Mistress.ttf" },
+    { key = "nathan", name = "Nathan", style = "Script", file = FONTS .. "Nathan.ttf" },
+    { key = "vintagefeeling", name = "Vintage Feeling", style = "Script", file = FONTS .. "VintageFeeling.ttf" },
+    { key = "dragonslayer", name = "Dragon Slayer", style = "Fantasy", file = FONTS .. "DragonSlayer.ttf" },
+    { key = "demonblade", name = "Demon Blade", style = "Fantasy", file = FONTS .. "DemonBlade.ttf" },
+    { key = "roseknight", name = "Rose Knight", style = "Fantasy", file = FONTS .. "RoseKnight.ttf" },
+    { key = "vengefulgods", name = "Vengeful Gods", style = "Fantasy", file = FONTS .. "VengefulGods.ttf" },
+    { key = "whitbybrewers", name = "Whitby Brewers", style = "Fantasy", file = FONTS .. "WhitbyBrewers.ttf" },
+    { key = "tuscannarrow", name = "Tuscan Narrow", style = "Western", file = FONTS .. "TuscanNarrow.ttf" },
+    { key = "tradingpost", name = "Trading Post", style = "Western", file = FONTS .. "TradingPost.ttf" },
+    { key = "hercules", name = "Hercules", style = "Western", file = FONTS .. "Hercules.ttf" },
+    { key = "heroes", name = "Heroes", style = "Western", file = FONTS .. "Heroes.ttf" },
+    { key = "markoone", name = "Marko One", style = "Fun", file = FONTS .. "MarkoOne.ttf" },
+    { key = "chelaone", name = "Chela One", style = "Fun", file = FONTS .. "ChelaOne.ttf" },
+    { key = "autourone", name = "Autour One", style = "Fun", file = FONTS .. "AutourOne.ttf" },
+    { key = "jeepers", name = "Jeepers", style = "Fun", file = FONTS .. "Jeepers.ttf" },
+    { key = "carnivaltrash", name = "Carnival Trash", style = "Fun", file = FONTS .. "CarnivalTrash.otf" },
+    { key = "cheerfuldynamite", name = "Cheerful Dynamite", style = "Fun", file = FONTS .. "CheerfulDynamite.ttf" },
+    { key = "candyballoon", name = "Candy Balloon", style = "Fun", file = FONTS .. "CandyBalloon.ttf" },
+    { key = "typoster", name = "Typoster", style = "Fun", file = FONTS .. "Typoster.otf" },
 }
 ns.LETTER_FONT = FONTS .. "GlowingMidnight.ttf"
 
 ns.DEFAULTS = {
     font = "fira",
     size = 13,
-    widthMode = "dynamic",   -- "dynamic" or "fixed"
+    widthMode = "fixed",     -- the width is the widest a pill gets; shorter messages hug their text
     fixedWidth = 380,
+    faded = {},              -- letters set to fade when quiet (still clickable, light up when something arrives)
+    setupDone = false,       -- the first-start setup walkthrough
+    spamOn = false,          -- hide repeats and blocked words in Main and Trade
+    spamWords = "",          -- comma separated
     pillSeconds = 3,
     retractSeconds = 9,
     logLines = 500,
     locked = true,
+    tucked = false,          -- letters out beside the bubble; the bubble tucks them in
     hideBlizzard = true,
     lfgButtons = true,
     moveGuard = true,
@@ -145,11 +184,53 @@ function ns.ClassColor(file)
     return 0.70, 0.70, 0.70
 end
 
+-- Fonts other addons have added to the game (LibSharedMedia), when that library is around.
+local function sharedMedia()
+    return LibStub and LibStub("LibSharedMedia-3.0", true) or nil
+end
+
 function ns.MsgFontFile()
+    local key = ns.db.font
     for _, f in ipairs(ns.MSG_FONTS) do
-        if f.key == ns.db.font then return f.file end
+        if f.key == key then return f.file end
+    end
+    local name = type(key) == "string" and key:match("^lsm:(.+)$")
+    local lsm = name and sharedMedia()
+    if lsm then
+        local path = lsm:Fetch("font", name, true)
+        if path then return path end
     end
     return ns.MSG_FONTS[1].file
+end
+
+-- Extra space between lines (a fraction of the text size) for fonts whose letters are taller than their line height.
+function ns.MsgSpacing(size)
+    for _, f in ipairs(ns.MSG_FONTS) do
+        if f.key == ns.db.font then return (f.spacing or 0) * size end
+    end
+    return 0
+end
+
+-- The font picker's lists: the six styles from the mockup, each with its fonts.
+function ns.FontSections()
+    local sections = {}
+    for _, style in ipairs(ns.FONT_STYLES) do
+        local sec = { name = style, fonts = {} }
+        for _, f in ipairs(ns.MSG_FONTS) do
+            if f.style == style then sec.fonts[#sec.fonts + 1] = { key = f.key, name = f.name, file = f.file } end
+        end
+        sections[#sections + 1] = sec
+    end
+    return sections
+end
+
+-- The name shown for the font in use.
+function ns.FontName()
+    for _, f in ipairs(ns.MSG_FONTS) do
+        if f.key == ns.db.font then return f.name end
+    end
+    local name = type(ns.db.font) == "string" and ns.db.font:match("^lsm:(.+)$")
+    return name or ns.MSG_FONTS[1].name
 end
 
 local function classFromGUID(guid)
@@ -316,6 +397,12 @@ function ns.RebuildTabs()
     end
     ns.ORDER = order
     ns.groupTabs, ns.chanTabs = {}, {}
+    local loot = ns.db.tabs.loot
+    if loot and not loot.items then
+        -- first time: every kind starts wherever the old single Loot switch was
+        loot.items = {}
+        for _, kind in ipairs(ns.ITEM_KINDS) do loot.items[kind[1]] = loot.groups.LOOT or false end
+    end
     for _, k in ipairs(order) do
         local cfg = ns.db.tabs[k]
         if cfg and k ~= "whisper" then
@@ -344,10 +431,47 @@ function ns.SourceOn(k, m)
     local kind, id = m.srcKind, m.src
     if not kind and m.sys then kind, id = "groups", ns.GROUP_BY_LABEL[m.w] end
     if not kind or not id then return true end
+    if id == "LOOT" and cfg.items then return cfg.items[ns.ItemKind(m.t)] and true or false end
     return (cfg[kind] and cfg[kind][id]) and true or false
 end
 
+ns.ITEM_KINDS = {
+    { "LEATHER", "Leather" }, { "CLOTH", "Cloth" }, { "ORE", "Ore and stone" }, { "HERB", "Herbs" },
+    { "MEAT", "Meat and fish" }, { "GEM", "Gems" }, { "ENCHANT", "Enchanting" }, { "GEAR", "Gear" },
+    { "QUEST", "Quest items" }, { "JUNK", "Junk" }, { "OTHER", "Other items" },
+}
+-- the old game files gems under the same heading as other trade goods, so they are listed by number
+local GEM_IDS = {}
+for _, id in ipairs({ 774, 818, 1206, 1210, 1529, 1705, 3864, 5498, 5500, 7909, 7910, 7971, 11754, 12361, 12364, 12799,
+                      12800, 13926 }) do GEM_IDS[id] = true end
+local TRADE_KIND = { [5] = "CLOTH", [6] = "LEATHER", [7] = "ORE", [8] = "MEAT", [9] = "HERB", [12] = "ENCHANT" }
+
+-- Which kind of item a loot line is about.
+function ns.ItemKind(text)
+    if type(text) ~= "string" then return "OTHER" end
+    local id = tonumber(text:match("|Hitem:(%d+)"))
+    if not id then return "OTHER" end
+    if text:lower():find("9d9d9d|hitem", 1, true) or text:find("|cnIQ0:|Hitem", 1, true) then return "JUNK" end
+    if GEM_IDS[id] then return "GEM" end
+    local info = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
+    if not info then return "OTHER" end
+    local _, _, _, _, _, class, sub = info(id)
+    if class == 7 then return TRADE_KIND[sub] or "OTHER" end
+    if class == 2 or class == 4 then return "GEAR" end
+    if class == 3 then return "GEM" end
+    if class == 12 then return "QUEST" end
+    return "OTHER"
+end
+
+-- The Loot tab listens for loot while at least one kind of item is switched on.
+function ns.SyncLootGroup(cfg)
+    local any = false
+    for _, kind in ipairs(ns.ITEM_KINDS) do if cfg.items[kind[1]] then any = true end end
+    cfg.groups.LOOT = any and "quiet" or nil
+end
+
 -- kind = "groups" or "channels", id = the group or channel; a tab can mark that source quiet
+-- The Loot tab also has its own choice per kind of item (cfg.items): true = pops up, "quiet", or off.
 local function addToTabs(tabs, m, kind, id)
     if not tabs then return end
     local done = {}
@@ -356,17 +480,52 @@ local function addToTabs(tabs, m, kind, id)
             done[k] = true
             local cfg = ns.db.tabs[k]
             local quiet = cfg and kind and cfg[kind] and cfg[kind][id] == "quiet" or nil
-            if m.pop then quiet = nil end   -- green-or-better loot always pops up
-            ns.AddMessage(k, { w = m.w, cls = m.cls, lvl = m.lvl, t = m.t, ts = m.ts, me = m.me, sys = m.sys, full = m.full, quiet = quiet,
-                               srcKind = kind, src = id, pop = m.pop })
+            local pop, show = m.pop, true
+            if id == "LOOT" and cfg and cfg.items then
+                local v = cfg.items[ns.ItemKind(m.t)]
+                show = v and true or false
+                quiet = v == "quiet" or nil
+                pop = pop or v == true
+            elseif m.sys and cfg and kind and cfg[kind] and cfg[kind][id] == true then
+                pop = true   -- Pop-up is ticked: reward and system lines pop out too
+            end
+            if pop then quiet = nil end   -- green-or-better loot always pops up
+            if show then
+                ns.AddMessage(k, { w = m.w, cls = m.cls, lvl = m.lvl, t = m.t, ts = m.ts, me = m.me, sys = m.sys, full = m.full,
+                                   quiet = quiet, srcKind = kind, src = id, pop = pop })
+            end
         end
     end
+end
+
+-- Spam filter: blocked words, and the same longer message from the same person within ten minutes.
+local spamSeen = {}
+local function isSpam(author, text)
+    local low = text:lower()
+    for word in (ns.db.spamWords or ""):lower():gmatch("[^,]+") do
+        word = word:match("^%s*(.-)%s*$")
+        if word ~= "" and low:find(word, 1, true) then return true end
+    end
+    if #low < 20 then return false end
+    local key = author .. "\1" .. low:gsub("%s+", " ")
+    local now, last = time(), spamSeen[key]
+    spamSeen[key] = now
+    return last ~= nil and now - last < 600
 end
 
 local function fromPlayer(tabs, author, guid, text, kind, id)
     if not readable(text) or not readable(author) then return end
     local name = ns.Short(author)
     if not name then return end
+    if ns.db.spamOn and name ~= UnitName("player") and (kind == "channels" or id == "SAY" or id == "YELL")
+        and isSpam(author, text) then
+        -- spam stays off Main and Trade only; other tabs still get it
+        local keep = {}
+        for _, k in ipairs(tabs) do
+            if k ~= "general" and k ~= "trade" then keep[#keep + 1] = k end
+        end
+        tabs = keep
+    end
     ns.RefreshRoster()
     local known = ns.levels[name]
     local cls = classFromGUID(guid) or (known and known.cls)
@@ -477,13 +636,31 @@ ev:SetScript("OnEvent", function(self, event, ...)
         for _, k in ipairs(ns.ORDER) do XalsMumblingsCharDB.log[k] = XalsMumblingsCharDB.log[k] or {} end
         ns.log = XalsMumblingsCharDB.log
         local db = ns.db
+        -- the width is now always "the widest a pill gets", so older saved choices of Dynamic move to it
+        if not db.widthIsMax then
+            db.widthMode = "fixed"
+            db.widthIsMax = true
+        end
+        db.faded = db.faded or {}
         db.tabs = db.tabs or {}
         db.custom = db.custom or {}
         db.seenChannels = db.seenChannels or {}
+        -- The Loot tab is each character's own. The first character keeps the choices already made,
+        -- every other one starts fresh.
+        if not XalsMumblingsCharDB.loot then
+            XalsMumblingsCharDB.loot = (not db.lootSplit and db.tabs.loot) or defaultTabs().loot
+            db.lootSplit = true
+        end
+        db.tabs.loot = XalsMumblingsCharDB.loot
         for k, d in pairs(defaultTabs()) do
             if not db.tabs[k] then db.tabs[k] = d end
             db.tabs[k].groups = db.tabs[k].groups or {}
             db.tabs[k].channels = db.tabs[k].channels or {}
+        end
+        -- Say shows on Main from now on (once; it can be unticked in Tab settings)
+        if not db.sayOnMain then
+            db.tabs.general.groups.SAY = true
+            db.sayOnMain = true
         end
         for _, t in ipairs(db.custom) do
             db.tabs[t.id] = db.tabs[t.id] or { groups = {}, channels = {} }
@@ -514,6 +691,7 @@ ev:SetScript("OnEvent", function(self, event, ...)
         if ns.Panel then ns.Panel:Init() end
         if ns.SettingsInit then ns.SettingsInit() end
         if ns.ApplyBlizzardChat then ns.ApplyBlizzardChat() end
+        if ns.Setup and not ns.db.setupDone then C_Timer.After(3, function() ns.Setup:Open(1) end) end
         if C_GuildInfo and C_GuildInfo.GuildRoster and IsInGuild and IsInGuild() then C_GuildInfo.GuildRoster() end
         if C_FriendList and C_FriendList.ShowFriends then C_FriendList.ShowFriends() end
     elseif event == "GUILD_ROSTER_UPDATE" or event == "FRIENDLIST_UPDATE" or event == "GROUP_ROSTER_UPDATE" then
