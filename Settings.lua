@@ -7,46 +7,6 @@ local function apply()
     if ns.Panel then ns.Panel:Rebuild() end
 end
 
--- Width guide: a shaded block over where the chat sits, shown while the width slider is used ------
-local guide
-local guideTimer
-local function widthGuide(hold)
-    local P = ns.Panel
-    if not (P and P.frame) then return end
-    local db = ns.db
-    if not guide then
-        guide = CreateFrame("Frame", nil, UIParent)
-        guide:SetFrameStrata("HIGH")
-        guide.fill = guide:CreateTexture(nil, "BACKGROUND")
-        guide.fill:SetAllPoints()
-        guide.fill:SetColorTexture(0.5, 0.5, 0.55, 0.45)
-        guide.edge = guide:CreateTexture(nil, "BORDER")
-        guide.edge:SetColorTexture(C.acc[1], C.acc[2], C.acc[3], 0.9)
-        guide.edge:SetWidth(2)
-        guide.edge:SetPoint("TOPRIGHT")
-        guide.edge:SetPoint("BOTTOMRIGHT")
-        guide.base = guide:CreateTexture(nil, "BORDER")
-        guide.base:SetColorTexture(C.acc[1], C.acc[2], C.acc[3], 0.5)
-        guide.base:SetHeight(1)
-        guide.base:SetPoint("BOTTOMLEFT")
-        guide.base:SetPoint("BOTTOMRIGHT")
-        guide.fs = guide:CreateFontString(nil, "OVERLAY")
-        guide.fs:SetFont(ns.FONTS .. "FiraSans-Medium.ttf", 14, "")
-        guide.fs:SetTextColor(1, 0.86, 0.5)
-        guide.fs:SetPoint("TOP", guide, "TOP", 0, -12)
-    end
-    local w = db.fixedWidth
-    guide:ClearAllPoints()
-    guide:SetPoint("BOTTOMLEFT", P.frame, "BOTTOMLEFT", 0, 0)
-    guide:SetSize(w, P:MaxLogHeight() + 38 + 12)
-    guide.fs:SetText(w .. " px" .. (db.widthMode == "fixed" and "" or "  (Fixed mode only)"))
-    guide:Show()
-    if guideTimer then guideTimer:Cancel() guideTimer = nil end
-    if not hold then
-        guideTimer = C_Timer.NewTimer(1.5, function() guide:Hide() guideTimer = nil end)
-    end
-end
-
 local function makeButton(parent, text, w, onClick)
     local b = CreateFrame("Button", nil, parent)
     b:SetSize(w, 26)
@@ -72,6 +32,60 @@ local function makeButton(parent, text, w, onClick)
     return b
 end
 
+-- A plain game checkbox.
+local function makeCheck(parent, get, set)
+    local c = CreateFrame("CheckButton", nil, parent, "UICheckButtonTemplate")
+    c:SetSize(24, 24)
+    c:SetChecked(get and get() or false)
+    if set then c:SetScript("OnClick", function(self) set(self:GetChecked() and true or false) end) end
+    return c
+end
+
+-- One line in Tab settings: [Show] [Pop-up] name. Values: true = both, "quiet" = show only, false = neither.
+local function makeChoice(parent, text)
+    local row = CreateFrame("Frame", nil, parent)
+    row:SetSize(252, 24)
+    row.show = makeCheck(row)
+    row.show:SetPoint("LEFT", 0, 0)
+    row.pop = makeCheck(row)
+    row.pop:SetPoint("LEFT", 40, 0)
+    row.fs = row:CreateFontString(nil, "OVERLAY")
+    row.fs:SetFont(ns.FONTS .. "FiraSans-Medium.ttf", 13, "")
+    row.fs:SetTextColor(0.9, 0.88, 0.82)
+    row.fs:SetPoint("LEFT", 72, 0)
+    row.fs:SetWidth(178)
+    row.fs:SetJustifyH("LEFT")
+    row.fs:SetWordWrap(false)
+    row.fs:SetText(text)
+    row.show:SetScript("OnClick", function(self) row.onSet(self:GetChecked() and "quiet" or false) end)
+    row.pop:SetScript("OnClick", function(self) row.onSet(self:GetChecked() and true or "quiet") end)
+    function row:Set(v)
+        self.show:SetChecked(v and true or false)
+        self.pop:SetChecked(v == true)
+    end
+    return row
+end
+
+-- A section title with the "Show" and "Pop-up" headings over both columns.
+local function makeSection(parent, title)
+    local h = CreateFrame("Frame", nil, parent)
+    h:SetSize(508, 36)
+    local t = h:CreateFontString(nil, "OVERLAY")
+    t:SetFont(ns.FONTS .. "FiraSans-Medium.ttf", 13, "")
+    t:SetTextColor(C.acc[1], C.acc[2], C.acc[3])
+    t:SetPoint("TOPLEFT", 0, 0)
+    t:SetText(title)
+    for col = 0, 1 do
+        for _, o in ipairs({ { "Show", 12 }, { "Pop-up", 52 } }) do
+            local fs = h:CreateFontString(nil, "OVERLAY")
+            fs:SetFont(ns.FONTS .. "FiraSans-Medium.ttf", 11, "")
+            fs:SetTextColor(0.54, 0.54, 0.60)
+            fs:SetPoint("TOP", h, "TOPLEFT", col * 256 + o[2], -20)
+            fs:SetText(o[1])
+        end
+    end
+    return h
+end
 local function makeSlider(parent, min, max, step, get, set, fmt)
     local s = CreateFrame("Slider", nil, parent)
     s:SetOrientation("HORIZONTAL")
@@ -130,6 +144,9 @@ local function card(parent, y, h)
     return c
 end
 
+-- shared with the setup walkthrough
+ns.UI = { button = makeButton, check = makeCheck, slider = makeSlider, label = label, desc = desc, card = card }
+
 -- Tabs: what each letter shows ---------------------------------------------------------------
 local function knownChannels()
     local set, list = { general = true, trade = true }, {}
@@ -166,7 +183,7 @@ local function buildTabs(ct, opts)
     local card0 = CreateFrame("Frame", nil, ct)
     card0:SetPoint("TOPLEFT", ct, "TOPLEFT", 0, 0)
     card0:SetSize(540, 1400)
-    desc(card0, "Pick a tab. Click a message type or channel once to show it, again to show it quietly (kept in the log, no count or pop-out), and again to remove it.", 16, -12)
+    desc(card0, "Pick a tab. Tick Show to list something on it, and Pop-up to have it pop out and count. Green or better loot pops up whenever Show is ticked.", 16, -12)
 
     local selected = opts.selected or "general"
     local tabBtns = {}
@@ -331,41 +348,60 @@ local function buildTabs(ct, opts)
     local catLabels = {}
     local gy = 0
     for _, cat in ipairs(ns.GROUP_CATS) do
-        local catLabel = label(typeHost, cat[1], 13, C.acc[1], C.acc[2], C.acc[3])
+        local catLabel = makeSection(typeHost, cat[1])
         catLabel:SetPoint("TOPLEFT", 0, -gy)
         catLabel.cat, catLabel.homeY = cat[1], gy
         catLabels[#catLabels + 1] = catLabel
-        gy = gy + 24
+        gy = gy + 38
         local col = 0
         for _, g in ipairs(cat[2]) do
             if (not ChatTypeGroup) or ChatTypeGroup[g[1]] then
-                local b = makeButton(typeHost, g[2], 164, function()
+                local b = makeChoice(typeHost, g[2])
+                b.onSet = function(v)
                     local cfg = db.tabs[selected]
                     if not cfg then return end
-                    local cur = cfg.groups[g[1]]
-                    cfg.groups[g[1]] = (not cur and true) or (cur == true and "quiet") or nil
+                    cfg.groups[g[1]] = v or nil
                     ns.RebuildTabs()
                     refresh()
-                end)
+                end
                 b.group = g[1]
-                b.baseText = g[2]
                 b.cat, b.homeCol, b.homeY = cat[1], col, gy
-                b:SetPoint("TOPLEFT", col * 170, -gy)
+                b:SetPoint("TOPLEFT", col * 256, -gy)
                 groupBtns[#groupBtns + 1] = b
                 col = col + 1
-                if col == 3 then col = 0; gy = gy + 30 end
+                if col == 2 then col = 0; gy = gy + 26 end
             end
         end
-        if col ~= 0 then gy = gy + 30 end
+        if col ~= 0 then gy = gy + 26 end
         gy = gy + 8
     end
-    local chanLabel = label(typeHost, "Channels", 13, C.acc[1], C.acc[2], C.acc[3])
+    -- kinds of item, on the Loot tab only
+    local itemLabel = makeSection(typeHost, "Items")
+    itemLabel:SetPoint("TOPLEFT", 0, 0)
+    itemLabel:Hide()
+    local itemBtns = {}
+    for i, kind in ipairs(ns.ITEM_KINDS) do
+        local b = makeChoice(typeHost, kind[2])
+        b.onSet = function(v)
+            local cfg = db.tabs.loot
+            cfg.items[kind[1]] = v
+            ns.SyncLootGroup(cfg)
+            ns.RebuildTabs()
+            refresh()
+        end
+        b.kind = kind[1]
+        b:SetPoint("TOPLEFT", ((i - 1) % 2) * 256, -(38 + math.floor((i - 1) / 2) * 26))
+        b:Hide()
+        itemBtns[#itemBtns + 1] = b
+    end
+    local itemsH = 38 + math.ceil(#ns.ITEM_KINDS / 2) * 26 + 8   -- room the items take above Rewards
+    local chanLabel = makeSection(typeHost, "Channels")
     local lootOnly = false
     chanLabel:SetPoint("TOPLEFT", 0, -gy)
     local chanBtns = {}
-    local chanBase = gy + 24
+    local chanBase = gy + 38
     local chanY = chanBase
-
+    local usedH = 0
     -- custom tabs only: type a channel or community name and add it to this tab
     local addHost = CreateFrame("Frame", nil, typeHost)
     addHost:SetPoint("TOPLEFT", typeHost, "TOPLEFT", 0, -(chanBase))
@@ -403,28 +439,26 @@ local function buildTabs(ct, opts)
         for i, k in ipairs(knownChannels()) do
             local b = chanBtns[i]
             if not b then
-                b = makeButton(typeHost, "", 164, function() end)
+                b = makeChoice(typeHost, "")
                 chanBtns[i] = b
             end
-            local cv = cfg and cfg.channels[k]
-            b.fs:SetText(ns.ChanLabel(k) .. (cv == "quiet" and " - quiet" or ""))
-            b:SetScript("OnClick", function()
+            b.fs:SetText(ns.ChanLabel(k))
+            b.onSet = function(v)
                 local c2 = db.tabs[selected]
                 if not c2 then return end
-                local cur = c2.channels[k]
-                c2.channels[k] = (not cur and true) or (cur == true and "quiet") or nil
+                c2.channels[k] = v or nil
                 ns.RebuildTabs()
                 refresh()
-            end)
+            end
             b:ClearAllPoints()
-            b:SetPoint("TOPLEFT", col * 170, -(chanY + row * 30))
-            b:SetOn(cfg and cfg.channels[k] and true or false)
+            b:SetPoint("TOPLEFT", col * 256, -(chanY + row * 26))
+            b:Set(cfg and cfg.channels[k] or false)
             b:Show()
             col = col + 1
-            if col == 3 then col = 0; row = row + 1 end
+            if col == 2 then col = 0; row = row + 1 end
         end
+        usedH = chanY + (row + (col > 0 and 1 or 0)) * 26
     end
-
     whisperNote = desc(card0, "Whispers have their own letter. Pick a person from the W to open a conversation.", 16, -150)
 
     function refresh()
@@ -453,30 +487,40 @@ local function buildTabs(ct, opts)
         typeHost:SetPoint("TOPLEFT", d, "TOPLEFT", 0, lootOnly and 0 or (t and -196 or -112))
         local sk = sendKey(cfg)
         for _, b in ipairs(sendBtns) do b:SetOn(b.val == sk) end
-        -- The Loot tab only offers the reward types, listed from the top
+        -- The Loot tab offers kinds of item, then the reward types
+        itemLabel:SetShown(lootOnly)
+        for _, b in ipairs(itemBtns) do
+            b:SetShown(lootOnly)
+            if lootOnly and cfg.items then b:Set(cfg.items[b.kind]) end
+        end
         for _, l in ipairs(catLabels) do
             l:SetShown(not lootOnly or l.cat == "Rewards")
-            if lootOnly then l:ClearAllPoints(); l:SetPoint("TOPLEFT", 0, 0)
+            if lootOnly then l:ClearAllPoints(); l:SetPoint("TOPLEFT", 0, -itemsH)
             else l:ClearAllPoints(); l:SetPoint("TOPLEFT", 0, -l.homeY) end
         end
         local lootIdx = 0
         for _, b in ipairs(groupBtns) do
-            local v = cfg.groups[b.group]
-            b:SetOn(v and true or false)
-            b.fs:SetText(b.baseText .. (v == "quiet" and " - quiet" or ""))
+            b:Set(cfg.groups[b.group] or false)
             b:ClearAllPoints()
             if lootOnly then
-                b:SetShown(b.cat == "Rewards")
-                if b.cat == "Rewards" then
-                    b:SetPoint("TOPLEFT", (lootIdx % 3) * 170, -(24 + math.floor(lootIdx / 3) * 30))
+                local shown = b.cat == "Rewards" and b.group ~= "LOOT"   -- the item kinds replace "Loot"
+                b:SetShown(shown)
+                if shown then
+                    b:SetPoint("TOPLEFT", (lootIdx % 2) * 256, -(itemsH + 38 + math.floor(lootIdx / 2) * 26))
                     lootIdx = lootIdx + 1
                 end
             else
                 b:Show()
-                b:SetPoint("TOPLEFT", b.homeCol * 170, -b.homeY)
+                b:SetPoint("TOPLEFT", b.homeCol * 256, -b.homeY)
             end
         end
         layoutChannels()
+        if lootOnly then usedH = itemsH + 38 + math.ceil(lootIdx / 2) * 26 end
+        -- as tall as what is listed, so the window scrolls exactly that far
+        local total = usedH + 320
+        typeHost:SetHeight(usedH)
+        card0:SetHeight(total)
+        ct:SetHeight(total)
     end
 
     layoutSelector()
@@ -554,57 +598,56 @@ local function build(host)
 
     local db = ns.db
 
-    -- Message look
-    local c1 = card(ct, 0, 252)
+    -- Message look (laid out as in the mockup: size, style, font, then a preview)
+    local c1 = card(ct, 0, 270)
     label(c1, "Message text", 14, C.acc[1], C.acc[2], C.acc[3]):SetPoint("TOPLEFT", 16, -14)
-    label(c1, "Font", 13):SetPoint("TOPLEFT", 16, -52)
-    local fontBtns = {}
-    local fx = 130
-    for _, f in ipairs(ns.MSG_FONTS) do
-        local b = makeButton(c1, f.name, 100, function()
-            db.font = f.key
-            for _, o in ipairs(fontBtns) do o:SetOn(o.key == db.font) end
-            apply()
-        end)
-        b.key = f.key
-        b.fs:SetFont(f.file, 13, "")
-        b:SetPoint("TOPLEFT", fx, -48)
-        b:SetOn(db.font == f.key)
-        fontBtns[#fontBtns + 1] = b
-        fx = fx + 106
-        if fx > 460 then fx = 130 end
+    local pv
+    local function updatePreview()
+        if not pv then return end
+        local file, size = ns.MsgFontFile(), db.size
+        pv.name:SetFont(file, math.floor(size * 0.96 + 0.5), "")
+        pv.name:SetTextColor(0, 0.44, 0.87)
+        pv.name:SetText("Thrallbro")
+        pv.cls:SetFont(file, math.max(8, math.floor(size * 0.81 + 0.5)), "")
+        pv.cls:SetTextColor(C.dim[1], C.dim[2], C.dim[3])
+        pv.cls:SetText("Shaman <24>")
+        pv.tx:SetFont(file, size, "")
+        pv.tx:SetTextColor(C.acc[1], C.acc[2], C.acc[3])
+        pv.tx:SetText("anyone doing the Deadmines run? LFM, need a healer.")
     end
-    label(c1, "Text size", 13):SetPoint("TOPLEFT", 16, -94)
-    makeSlider(c1, 10, 24, 1, function() return db.size end, function(v) db.size = v apply() end, function(v) return v .. " pt" end)
-        :SetPoint("TOPLEFT", 130, -96)
-    label(c1, "Width", 13):SetPoint("TOPLEFT", 16, -134)
-    local dyn, fix
-    local function setMode(m)
-        db.widthMode = m
-        dyn:SetOn(m == "dynamic")
-        fix:SetOn(m == "fixed")
-        apply()
+    local function applyLook() apply() updatePreview() end
+    label(c1, "Text size", 13):SetPoint("TOPLEFT", 16, -52)
+    makeSlider(c1, 10, 24, 1, function() return db.size end, function(v) db.size = v applyLook() end, function(v) return v .. " pt" end)
+        :SetPoint("TOPLEFT", 130, -54)
+    label(c1, "Font style", 13):SetPoint("TOPLEFT", 16, -92)
+    label(c1, "Font", 13):SetPoint("TOPLEFT", 16, -130)
+    local pick
+    if ns.MakeFontPickers then
+        pick = ns.MakeFontPickers(c1, 230, 230, applyLook)
+        pick.style:SetPoint("TOPLEFT", 130, -86)
+        pick.font:SetPoint("TOPLEFT", 130, -124)
     end
-    dyn = makeButton(c1, "Dynamic", 100, function() setMode("dynamic") end)
-    dyn:SetPoint("TOPLEFT", 130, -130)
-    fix = makeButton(c1, "Fixed", 100, function() setMode("fixed") end)
-    fix:SetPoint("TOPLEFT", 236, -130)
-    dyn:SetOn(db.widthMode == "dynamic")
-    fix:SetOn(db.widthMode == "fixed")
-    desc(c1, "Dynamic grows with the message. Fixed keeps every pill that wide and wraps the text.", 16, -168)
-    label(c1, "Fixed width", 13):SetPoint("TOPLEFT", 16, -214)
-    local wSlider
-    wSlider = makeSlider(c1, 220, 600, 10, function() return db.fixedWidth end, function(v) db.fixedWidth = v widthGuide(wSlider and (wSlider.dragging or wSlider:IsMouseOver())) apply() end, function(v) return v .. " px" end)
-    wSlider:SetPoint("TOPLEFT", 130, -216)
-    wSlider:HookScript("OnMouseDown", function(s) s.dragging = true widthGuide(true) end)
-    wSlider:HookScript("OnMouseUp", function(s) s.dragging = false widthGuide(wSlider:IsMouseOver()) end)
-    wSlider:HookScript("OnEnter", function() widthGuide(true) end)
-    wSlider:HookScript("OnLeave", function(s) if not s.dragging then widthGuide(false) end end)
-    c1:HookScript("OnHide", function() if guide then guide:Hide() end end)
-
+    label(c1, "Preview", 11, 0.54, 0.54, 0.60):SetPoint("TOPLEFT", 16, -166)
+    pv = CreateFrame("Frame", nil, c1)
+    pv:SetSize(500, 70)
+    pv:SetPoint("TOPLEFT", 16, -182)
+    pv.shape = ns.Shape(pv, 18)
+    pv.shape:SetColors(C.bg, { C.acc[1], C.acc[2], C.acc[3], 0.4 })
+    pv.name = pv:CreateFontString(nil, "OVERLAY")
+    pv.name:SetPoint("TOPLEFT", 16, -10)
+    pv.cls = pv:CreateFontString(nil, "OVERLAY")
+    pv.cls:SetPoint("LEFT", pv.name, "RIGHT", 7, 0)
+    pv.tx = pv:CreateFontString(nil, "OVERLAY")
+    pv.tx:SetPoint("TOPLEFT", pv.name, "BOTTOMLEFT", 0, -4)
+    pv.tx:SetWidth(468)
+    pv.tx:SetJustifyH("LEFT")
+    pv.tx:SetWordWrap(true)
+    c1:HookScript("OnShow", function() if pick then pick.Refresh() end updatePreview() end)
+    updatePreview()
     -- Timing
-    local c2 = card(ct, 268, 180)
+    local c2 = card(ct, 286, 204)
     label(c2, "Timing and log", 14, C.acc[1], C.acc[2], C.acc[3]):SetPoint("TOPLEFT", 16, -14)
+    desc(c2, "The two timers only apply when your letters are tucked into the bubble. With the letters out, chat stays open.", 16, -166)
     label(c2, "Pill stays for", 13):SetPoint("TOPLEFT", 16, -54)
     makeSlider(c2, 0.5, 10, 0.5, function() return db.pillSeconds end, function(v) db.pillSeconds = v end, function(v) return v .. " s" end)
         :SetPoint("TOPLEFT", 180, -56)
@@ -627,67 +670,92 @@ local function build(host)
     end
 
     -- Position and default chat
-    local c3 = card(ct, 464, 214)
+    local c3 = card(ct, 506, 214)
     label(c3, "Position and default chat", 14, C.acc[1], C.acc[2], C.acc[3]):SetPoint("TOPLEFT", 16, -14)
     label(c3, "Chat position", 13):SetPoint("TOPLEFT", 16, -56)
-    local lock
-    lock = makeButton(c3, db.locked and "Locked" or "Unlocked", 110, function()
-        ns.Dock:SetLocked(not db.locked)
-        lock.fs:SetText(db.locked and "Locked" or "Unlocked")
-        lock:SetOn(not db.locked)
-    end)
+    local lock = makeCheck(c3, function() return db.locked end, function(v) ns.Dock:SetLocked(v) end)
     lock:SetPoint("TOPLEFT", 190, -52)
-    lock:SetOn(not db.locked)
+    label(c3, "Locked", 13):SetPoint("LEFT", lock, "RIGHT", 4, 0)
+    lock:SetScript("OnShow", function(self) self:SetChecked(db.locked) end)
     local reset = makeButton(c3, "Reset position", 120, function() ns.Dock:ResetPosition() end)
     reset:SetPoint("TOPLEFT", 312, -52)
     desc(c3, "Unlock, then drag the small circle that appears over the chat bubble. Right-click the circle to lock it again.", 16, -92)
-    label(c3, "Default chat window", 13):SetPoint("TOPLEFT", 16, -148)
-    local hide
-    hide = makeButton(c3, db.hideBlizzard and "Hidden" or "Shown", 110, function()
-        db.hideBlizzard = not db.hideBlizzard
-        hide.fs:SetText(db.hideBlizzard and "Hidden" or "Shown")
-        hide:SetOn(db.hideBlizzard)
+    label(c3, "Blizzard chat window", 13):SetPoint("TOPLEFT", 16, -148)
+    local hide = makeCheck(c3, function() return db.hideBlizzard end, function(v)
+        db.hideBlizzard = v
         ns.ApplyBlizzardChat()
     end)
     hide:SetPoint("TOPLEFT", 190, -144)
-    hide:SetOn(db.hideBlizzard)
+    label(c3, "Hidden", 13):SetPoint("LEFT", hide, "RIGHT", 4, 0)
     desc(c3, "Hide Blizzard's chat window so Mumblings is the only chat you see.", 16, -182)
 
     -- Tabs
-    local c4 = card(ct, 694, 130)
+    local c4 = card(ct, 736, 130)
     label(c4, "Tabs", 14, C.acc[1], C.acc[2], C.acc[3]):SetPoint("TOPLEFT", 16, -14)
     local openTabs = makeButton(c4, "Open tab settings", 150, function() ns.OpenTabSettings() end)
     openTabs:SetPoint("TOPLEFT", 16, -48)
     desc(c4, "Choose what each letter shows and make your own tabs. You can also right-click a letter on screen and pick Tab settings.", 16, -86)
 
     -- Group finding
-    local c5 = card(ct, 840, 130)
+    local c5 = card(ct, 882, 130)
     label(c5, "Group finding", 14, C.acc[1], C.acc[2], C.acc[3]):SetPoint("TOPLEFT", 16, -14)
     label(c5, "Whisper and Invite buttons", 13):SetPoint("TOPLEFT", 16, -56)
-    local lfg
-    lfg = makeButton(c5, db.lfgButtons ~= false and "On" or "Off", 80, function()
-        db.lfgButtons = not (db.lfgButtons ~= false)
-        lfg.fs:SetText(db.lfgButtons and "On" or "Off")
-        lfg:SetOn(db.lfgButtons)
-    end)
+    local lfg = makeCheck(c5, function() return db.lfgButtons ~= false end, function(v) db.lfgButtons = v end)
     lfg:SetPoint("TOPLEFT", 240, -52)
-    lfg:SetOn(db.lfgButtons ~= false)
     desc(c5, "Every line from another player ends with [w] and [inv] links inside the bubble.", 16, -90)
 
     -- Typing
-    local c6 = card(ct, 986, 130)
+    local c6 = card(ct, 1028, 130)
     label(c6, "Typing", 14, C.acc[1], C.acc[2], C.acc[3]):SetPoint("TOPLEFT", 16, -14)
     label(c6, "Close the bar if you start running", 13):SetPoint("TOPLEFT", 16, -56)
-    local mg
-    mg = makeButton(c6, db.moveGuard ~= false and "On" or "Off", 80, function()
-        db.moveGuard = not (db.moveGuard ~= false)
-        mg.fs:SetText(db.moveGuard and "On" or "Off")
-        mg:SetOn(db.moveGuard)
-    end)
+    local mg = makeCheck(c6, function() return db.moveGuard ~= false end, function(v) db.moveGuard = v end)
     mg:SetPoint("TOPLEFT", 300, -52)
-    mg:SetOn(db.moveGuard ~= false)
     desc(c6, "If the chat bar fills with www or wwaa because you forgot it was open, it clears and closes by itself.", 16, -90)
-    ct:SetHeight(986 + 130 + 24)
+
+    -- Channel letters and the setup walkthrough
+    local nLet = #ns.ORDER
+    local rowsN = math.ceil(nLet / 2)
+    local c7h = 92 + rowsN * 32 + 62
+    local c7 = card(ct, 1174, c7h)
+    label(c7, "Channel letters", 14, C.acc[1], C.acc[2], C.acc[3]):SetPoint("TOPLEFT", 16, -14)
+    desc(c7, "Untick a letter to fade it when it is quiet. It still works and lights up when a message arrives. Nothing is thrown away.", 16, -44)
+    for i, k in ipairs(ns.ORDER) do
+        local ch = ns.CH[k]
+        local x = 16 + ((i - 1) % 2) * 260
+        local y = -92 - math.floor((i - 1) / 2) * 32
+        local cb = makeCheck(c7, function() return not (db.faded and db.faded[k]) end, function(v)
+            db.faded = db.faded or {}
+            db.faded[k] = (not v) or nil
+            if ns.Dock then ns.Dock:Refresh() end
+        end)
+        cb:SetPoint("TOPLEFT", x, y)
+        local fs = label(c7, ch.name, 13, ch.c[1], ch.c[2], ch.c[3])
+        fs:SetPoint("LEFT", cb, "RIGHT", 4, 0)
+    end
+    local setupBtn = makeButton(c7, "Setup walkthrough", 160, function() if ns.Setup then ns.Setup:Open(1) end end)
+    setupBtn:SetPoint("TOPLEFT", 16, -(92 + rowsN * 32 + 14))
+    -- Spam filter
+    local c8y = 1174 + c7h + 16
+    local c8 = card(ct, c8y, 156)
+    label(c8, "Spam filter", 14, C.acc[1], C.acc[2], C.acc[3]):SetPoint("TOPLEFT", 16, -14)
+    local spamCb = makeCheck(c8, function() return db.spamOn end, function(v) db.spamOn = v end)
+    spamCb:SetPoint("TOPLEFT", 16, -40)
+    label(c8, "Hide repeated ads and blocked words in Main and Trade", 13):SetPoint("LEFT", spamCb, "RIGHT", 4, 0)
+    desc(c8, "Blocked words or phrases, separated by commas:", 16, -76)
+    local words = CreateFrame("EditBox", nil, c8)
+    words:SetSize(500, 26)
+    words:SetPoint("TOPLEFT", 16, -102)
+    words:SetAutoFocus(false)
+    words:SetFont(ns.FONTS .. "FiraSans-Medium.ttf", 13, "")
+    words:SetTextColor(0.9, 0.88, 0.82)
+    words:SetTextInsets(10, 10, 0, 0)
+    words.shape = ns.Shape(words, 13)
+    words.shape:SetColors(C.bg, C.line)
+    words:SetText(db.spamWords or "")
+    words:SetScript("OnEscapePressed", words.ClearFocus)
+    words:SetScript("OnEnterPressed", words.ClearFocus)
+    words:SetScript("OnTextChanged", function(self, user) if user then db.spamWords = self:GetText() end end)
+    ct:SetHeight(c8y + 156 + 24)
 end
 function ns.OpenSettings()
     if not ns.category then return end
@@ -723,10 +791,12 @@ SlashCmdList["XALSMUMBLINGS"] = function(msg)
     elseif msg == "reset" then
         ns.Dock:ResetPosition()
         ns.Say("Position reset.")
+    elseif msg == "setup" then
+        if ns.Setup then ns.Setup:Open(1) end
     elseif msg == "chat" then
         ns.db.hideBlizzard = not ns.db.hideBlizzard
         ns.ApplyBlizzardChat()
-        ns.Say(ns.db.hideBlizzard and "Default chat window hidden." or "Default chat window shown.")
+        ns.Say(ns.db.hideBlizzard and "Blizzard chat window hidden." or "Blizzard chat window shown.")
     else
         ns.OpenSettings()
     end
