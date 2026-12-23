@@ -6,7 +6,8 @@ ns.Panel = P
 local C = ns.COLORS
 
 local GAP = 8
-local PX = 52              -- panel x offset from the dock
+local STEP = 46                -- distance between letters (same as the Dock)
+local PX = 102            -- panel x offset from the dock (past the bubble and the column of letters)
 local LOG_MAX = 40         -- messages drawn when a channel is opened
 
 P.open = nil               -- open channel key
@@ -43,7 +44,13 @@ end
 -- Hide the hover buttons once the mouse is on neither the pill nor one of its buttons.
 function P.hideActs(p)
     if over(p) or over(p.copy) then return end
-    p.copy:Hide()
+    -- wait a moment so the mouse can cross the gap to the copy button
+    p.hideToken = (p.hideToken or 0) + 1
+    local token = p.hideToken
+    C_Timer.After(0.8, function()
+        if p.hideToken ~= token or over(p) or over(p.copy) then return end
+        p.copy:Hide()
+    end)
 end
 
 local function newPill()
@@ -54,10 +61,10 @@ local function newPill()
     p.avatar = CreateFrame("Frame", nil, p)
     p.avatar:SetSize(34, 34)
     p.avatar:SetPoint("LEFT", p, "LEFT", 8, 0)
-    p.av = ns.RoundRect(p.avatar, 3, 17, 0)
+    p.avOuter = ns.RoundRect(p.avatar, 3, 17, 0)   -- the ring
+    p.av = ns.RoundRect(p.avatar, 4, 15, 2)        -- the fill inside it
     p.avText = p.avatar:CreateFontString(nil, "OVERLAY")
     p.avText:SetPoint("CENTER")
-    p.avText:SetTextColor(0.04, 0.04, 0.04)
 
     p.chip = CreateFrame("Frame", nil, p)
     p.chip:SetHeight(16)
@@ -73,18 +80,23 @@ local function newPill()
     p.tx:SetJustifyV("TOP")
     if p.tx.SetNonSpaceWrap then p.tx:SetNonSpaceWrap(true) end
 
-    -- hover copy button (lives to the right of the pill)
+    -- hover copy button (sits inside the pill, top right corner)
     p.copy = CreateFrame("Button", nil, p)
-    p.copy:SetSize(30, 30)
-    p.copy:SetPoint("LEFT", p, "RIGHT", 8, 0)
-    p.copyShape = ns.Shape(p.copy, 15)
+    p.copy:SetSize(24, 24)
+    p.copy:SetPoint("TOPRIGHT", p, "TOPRIGHT", -8, -6)
+    p.copy:SetFrameLevel(p:GetFrameLevel() + 5)
+    p.copyShape = ns.Shape(p.copy, 12)
     p.copyShape:SetColors(C.bg, C.line)
     p.copyIcon = p.copy:CreateTexture(nil, "OVERLAY")
     p.copyIcon:SetTexture(ns.MEDIA .. "Copy")
-    p.copyIcon:SetSize(16, 16)
+    p.copyIcon:SetSize(14, 14)
     p.copyIcon:SetPoint("CENTER")
     p.copy:Hide()
-    p.copy:SetScript("OnEnter", function(self) self:GetParent().copyShape:SetColors(C.bgOn, C.acc) end)
+    p.copy:SetScript("OnEnter", function(self)
+        local pill = self:GetParent()
+        pill.hideToken = (pill.hideToken or 0) + 1
+        pill.copyShape:SetColors(C.bgOn, C.acc)
+    end)
     p.copy:SetScript("OnLeave", function(self)
         local pill = self:GetParent()
         pill.copyShape:SetColors(C.bg, C.line)
@@ -120,6 +132,7 @@ local function newPill()
 
     p:EnableMouse(true)
     p:SetScript("OnEnter", function(self)
+        self.hideToken = (self.hideToken or 0) + 1
         if self.copyText then self.copy:Show() end
         if self.linkBody then self.hov:Show() end
     end)
@@ -227,7 +240,7 @@ local function linkUnderMouse(p)
     if x < 0 or y < 0 then return end
 
     local _, M = measureText(ns.MsgFontFile(), ns.db.size, "Ag")
-    local lineH = math.max(M:GetStringHeight(), 1)
+    local lineH = math.max(M:GetStringHeight(), 1) + ns.MsgSpacing(ns.db.size)
     local lineNo = math.floor(y / lineH) + 1
     local limit = p.tx:GetWidth()
 
@@ -309,10 +322,23 @@ local function fillPill(p, k, m, opts)
     local nr, ng, nb
     if m.bn then nr, ng, nb = ns.BNET_BLUE[1], ns.BNET_BLUE[2], ns.BNET_BLUE[3] else nr, ng, nb = ns.ClassColor(m.cls) end
 
-    p.shape:SetColors(C.bg, C.line)
-    p.av:SetColor(nr, ng, nb, 1)
-    p.avText:SetFont(font, size + 1, "")
-    p.avText:SetText((m.w or "?"):sub(1, 1):upper())
+    -- the circle shows the channel's letter in the channel's colour, with a ring and a faint pill edge to match.
+    -- (Lists of people have no channel: they keep the class-coloured initial.)
+    if opts.person then
+        p.shape:SetColors(C.bg, C.line)
+        p.avOuter:SetColor(nr, ng, nb, 1)
+        p.av:SetColor(nr, ng, nb, 1)
+        p.avText:SetFont(font, size + 1, "")
+        p.avText:SetTextColor(0.04, 0.04, 0.04)
+        p.avText:SetText((m.w or "?"):sub(1, 1):upper())
+    else
+        p.shape:SetColors(C.bg, { ch.c[1], ch.c[2], ch.c[3], 0.4 })
+        p.avOuter:SetColor(ch.c[1], ch.c[2], ch.c[3], 1)
+        p.av:SetColor(0.043, 0.043, 0.043, 1)
+        p.avText:SetFont(ns.FONTS .. "FiraSans-Medium.ttf", 16, "")
+        p.avText:SetTextColor(ch.c[1], ch.c[2], ch.c[3])
+        p.avText:SetText(ch.l)
+    end
 
     p.name:SetFont(font, math.floor(size * 0.96 + 0.5), "")
     p.name:SetTextColor(nr, ng, nb)
@@ -323,7 +349,7 @@ local function fillPill(p, k, m, opts)
     local ctext = ""
     if m.bnchar then ctext = m.bnchar .. " · " end
     if m.cls then ctext = ctext .. ns.ClassName(m.cls) end
-    if m.lvl and m.lvl > 0 then ctext = ctext .. " " .. m.lvl end
+    if m.lvl and m.lvl > 0 then ctext = ctext .. " <" .. m.lvl .. ">" end
     p.cls:SetText(ctext)
 
     p.ts:SetFont(font, math.max(8, math.floor(size * 0.78 + 0.5)), "")
@@ -334,11 +360,11 @@ local function fillPill(p, k, m, opts)
     local chipW = 0
     if showChip then
         p.chipText:SetFont(font, math.max(8, math.floor(size * 0.74 + 0.5)), "")
-        p.chipText:SetTextColor(ch.c[1], ch.c[2], ch.c[3])
+        p.chipText:SetTextColor(nr, ng, nb)   -- the small channel tag takes the sender's class colour
         p.chipText:SetText(ch.name:upper())
         chipW = math.ceil(p.chipText:GetStringWidth()) + 16
         p.chip:SetWidth(chipW)
-        p.chipShape:SetColors(C.bg, ch.c)
+        p.chipShape:SetColors(C.bg, { nr, ng, nb, 1 })
         p.chip:Show()
     else
         p.chip:Hide()
@@ -346,6 +372,7 @@ local function fillPill(p, k, m, opts)
 
     local bodyColor = opts.person and C.dim or ch.c
     p.tx:SetFont(font, size, "")
+    p.tx:SetSpacing(ns.MsgSpacing(size))
     p.tx:SetTextColor(bodyColor[1], bodyColor[2], bodyColor[3])
     local body = opts.person and (m.body or "") or (m.t or "")
     p.tx:SetText(body)
@@ -361,26 +388,23 @@ local function fillPill(p, k, m, opts)
     local nameW, clsW, tsW = p.name:GetStringWidth(), p.cls:GetStringWidth(), p.ts:GetStringWidth()
     local headerW = (showChip and chipW + 6 or 0) + nameW + (clsW > 0 and clsW + 7 or 0) + (tsW > 0 and tsW + 7 or 0)
     local contentW
-    local cap = math.floor(UIParent:GetWidth() * 0.55)
     -- [whisper] [invite] go on the end of every other player's line
     local hasLinks = db.lfgButtons ~= false and not opts.person and not m.me and not m.sys and not m.bn and m.w and true or false
     local LINKS_W, LINKS_GAP = 22 + 5 + 34, 8
-    if db.widthMode == "fixed" then
-        -- the fixed width is only the maximum: the bubble hugs the text (and links) until it hits it, then wraps
+    do
+        -- the width you drag the corner to is only the widest a pill gets: it hugs its text (and links), then wraps
         local maxW = math.max(60, db.fixedWidth - 71)
         local natural = measureText(font, size, body)
         local want = natural + (hasLinks and (LINKS_GAP + LINKS_W) or 0)
         contentW = math.min(maxW, math.max(headerW, want))
         p.tx:SetWordWrap(true)
         p.tx:SetWidth(math.max(contentW, 20))
-    else
-        local natural = measureText(font, size, body)
-        contentW = math.max(headerW, math.min(natural, cap))
-        if hasLinks and natural + LINKS_GAP + LINKS_W <= cap then
-            contentW = math.max(contentW, natural + LINKS_GAP + LINKS_W)
-        end
-        p.tx:SetWordWrap(true)
-        p.tx:SetWidth(math.max(contentW, 20))
+    end
+    -- a very long message is cut so one pill can never be taller than the chat area (the copy button keeps all of it)
+    if p.tx.SetMaxLines then
+        local _, probe = measureText(font, size, "Ag")
+        local lineH = math.max(probe:GetStringHeight(), 1) + ns.MsgSpacing(size)
+        p.tx:SetMaxLines(math.max(1, math.floor((P:Total() - 46 - 80) / lineH)))
     end
     local textH = math.max(p.tx:GetStringHeight(), size)
 
@@ -388,7 +412,7 @@ local function fillPill(p, k, m, opts)
     local linkX, linkY, linkRow = 0, 0, false
     if hasLinks then
         local _, M = measureText(font, size, "Ag")
-        local lineH = math.max(M:GetStringHeight(), 1)
+        local lineH = math.max(M:GetStringHeight(), 1) + ns.MsgSpacing(size)
         local limit = p.tx:GetWidth()
         local lines, line, lastW = 1, "", 0
         for word in plainText(body):gmatch("%S+") do
@@ -466,26 +490,7 @@ function P:Init()
     f:SetFrameStrata("MEDIUM")
     self.frame = f
 
-    -- scrolling log
-    local scroll = CreateFrame("ScrollFrame", nil, f)
-    scroll:SetSize(10, 10)
-    local content = CreateFrame("Frame", nil, scroll)
-    content:SetSize(10, 10)
-    scroll:SetScrollChild(content)
-    scroll:EnableMouseWheel(true)
-    scroll:SetScript("OnMouseWheel", function(_, d) P:Scroll(d) end)
-    scroll:SetScript("OnScrollRangeChanged", function(s, _, yr)
-        if P.stick then s:SetVerticalScroll(yr or 0) end
-        P:UpdateJump()
-    end)
-    scroll:SetScript("OnVerticalScroll", function(s, off)
-        local range = s:GetVerticalScrollRange() or 0
-        P.stick = (range - off) < 40
-        if P.stick then P.newCount = 0 end
-        P:UpdateJump()
-    end)
-    scroll:Hide()
-    self.scroll, self.content = scroll, content
+    -- (the log has no scroll frame: only whole pills are ever drawn, and scrolling steps one pill at a time)
 
     -- typing oval
     local edit = CreateFrame("Frame", nil, f)
@@ -548,6 +553,57 @@ function P:Init()
         end
         P:Touch()
     end)
+    -- width grip: the round handle at the end of the typing oval. Drag it to set the widest a pill can get.
+    local grip = CreateFrame("Button", nil, edit)
+    grip:SetSize(22, 22)
+    grip:SetFrameLevel(edit:GetFrameLevel() + 6)
+    grip:SetPoint("LEFT", edit, "RIGHT", 8, 0)
+    grip.shape = ns.Shape(grip, 11)
+    grip.shape:SetColors({ 0.035, 0.035, 0.035, 1 }, C.acc)
+    grip.strokes = {}
+    if grip.CreateLine then
+        -- two short diagonal strokes, as in the mockup
+        for _, p in ipairs({ { -3, -3, 3, 3 }, { 0.5, -3.5, 3.5, -0.5 } }) do
+            local ln = grip:CreateLine(nil, "OVERLAY")
+            ln:SetThickness(1.5)
+            ln:SetStartPoint("CENTER", grip, p[1], p[2])
+            ln:SetEndPoint("CENTER", grip, p[3], p[4])
+            ln:SetColorTexture(C.acc[1], C.acc[2], C.acc[3], 1)
+            grip.strokes[#grip.strokes + 1] = ln
+        end
+    end
+    grip:SetScript("OnEnter", function(s)
+        if GameTooltip then
+            GameTooltip:SetOwner(s, "ANCHOR_TOP")
+            GameTooltip:SetText("Drag to set the widest the chat can be")
+            GameTooltip:Show()
+        end
+    end)
+    grip:SetScript("OnLeave", function(s)
+        if GameTooltip then GameTooltip:Hide() end
+    end)
+    -- if the box closes while the mouse is on the button, OnLeave never fires: don't leave the tooltip stuck on screen
+    grip:SetScript("OnHide", function(s)
+        if GameTooltip and GameTooltip:GetOwner() == s then GameTooltip:Hide() end
+    end)
+    grip:SetScript("OnMouseDown", function(s)
+        s:SetScript("OnUpdate", function()
+            local scale = f:GetEffectiveScale()
+            local left = f:GetLeft()
+            if not left or scale == 0 then return end
+            local cx = GetCursorPosition() / scale
+            local w = math.max(220, math.min(600, math.floor((cx - left - 19) / 10 + 0.5) * 10))
+            if w ~= ns.db.fixedWidth then
+                ns.db.fixedWidth = w
+                edit:SetWidth(w)
+            end
+        end)
+    end)
+    grip:SetScript("OnMouseUp", function(s)
+        s:SetScript("OnUpdate", nil)
+        P:Rebuild()
+    end)
+    edit.grip = grip
     edit:Hide()
     self.edit = edit
 
@@ -617,17 +673,33 @@ function P:Init()
 end
 
 ------------------------------------------------------------------ layout
+-- The chat and its pop-ups never rise past the top of the top letter. That is the height of the letter column.
+function P:Total()
+    return math.max(1, #ns.ORDER) * STEP - (STEP - 40)
+end
+
 function P:MaxLogHeight()
-    -- room for four one-line pills (50 tall each plus the gap); the typing oval sits below this
-    return 4 * 50 + 3 * GAP
+    return self:Total() - 38 - GAP   -- what is left above the typing oval
+end
+
+-- How many whole pills, counted up from the first one, fit in `room`.
+local function fitFromTop(rows, room)
+    local used, n = 0, 0
+    for i = 1, #rows do
+        local add = rows[i]:GetHeight() + (n > 0 and GAP or 0)
+        if used + add > room then break end
+        used, n = used + add, n + 1
+    end
+    return math.max(n, math.min(1, #rows))
 end
 
 function P:Layout()
     local f = self.frame
     if not f then return end
+    local total = self:Total()
     local base = 0
     if self.typing then
-        local w = (ns.db.widthMode == "fixed") and ns.db.fixedWidth or 460
+        local w = ns.db.fixedWidth
         self.edit:SetWidth(w)
         self.edit:ClearAllPoints()
         self.edit:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 0, 0)
@@ -637,7 +709,15 @@ function P:Layout()
         self.edit:Hide()
     end
 
-    -- pop-out pills: newest sits lowest, right above the chat box
+    -- pop-out pills: newest sits lowest, right above the chat box. Only whole pills show, so the oldest go first.
+    local function toastHeight()
+        local h = 0
+        for _, t in ipairs(self.toasts) do h = h + t:GetHeight() + GAP end
+        return h
+    end
+    while #self.toasts > 1 and base + toastHeight() - GAP > total do
+        release(table.remove(self.toasts, 1))
+    end
     local y = base
     for i = #self.toasts, 1, -1 do
         local t = self.toasts[i]
@@ -646,39 +726,52 @@ function P:Layout()
         y = y + t:GetHeight() + GAP
     end
 
-    -- the chat you are reading
-    if self.open and #self.rows > 0 then
-        local maxW, ry = 0, 0
-        for _, row in ipairs(self.rows) do
-            row:ClearAllPoints()
-            row:SetPoint("TOPLEFT", self.content, "TOPLEFT", 0, -ry)
-            local w, h = row:GetWidth(), row:GetHeight()
-            ry = ry + h + GAP
-            if w > maxW then maxW = w end
+    -- the chat you are reading: a window of whole pills that ends at row `bottom` and goes up while they fit
+    local rows = self.rows
+    local room = total - y
+    self.room = room
+    local shown = {}
+    if self.open and #rows > 0 and room >= 50 then
+        if self.toTop then
+            self.toTop = false
+            self.bottom = fitFromTop(rows, room)
         end
-        local totalH = math.max(1, ry - GAP)
-        self.content:SetSize(maxW, totalH)
-        local viewH = math.min(totalH, self:MaxLogHeight())
-        self.scroll:ClearAllPoints()
-        self.scroll:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 0, y)
-        self.scroll:SetSize(maxW + 46, viewH)
-        self.scroll:Show()
+        if self.stick or not self.bottom then self.bottom = #rows end
+        self.bottom = math.max(1, math.min(#rows, self.bottom))
+        local used, first = 0, self.bottom
+        for i = self.bottom, 1, -1 do
+            local add = rows[i]:GetHeight() + (used > 0 and GAP or 0)
+            if used + add > room and used > 0 then break end
+            used, first = used + add, i
+        end
+        local maxW, cy = 0, y
+        for i = self.bottom, first, -1 do
+            local row = rows[i]
+            row:ClearAllPoints()
+            row:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 0, cy)
+            row:Show()
+            shown[row] = true
+            cy = cy + row:GetHeight() + GAP
+            if row:GetWidth() > maxW then maxW = row:GetWidth() end
+        end
         self.rowW = maxW
         self.logBottom = y
+        self.logTop = cy - GAP
     else
-        self.scroll:Hide()
         self.rowW = 0
+    end
+    for _, row in ipairs(rows) do
+        if not shown[row] then row:Hide() end
     end
     self:UpdateJump()
 end
 
 function P:UpdateJump()
-    local s = self.scroll
-    if not s or not self.jump then return end
-    local away = self.open and s:IsShown() and not self.stick and (s:GetVerticalScrollRange() or 0) > 1
+    if not self.jump then return end
+    local away = self.open and #self.rows > 0 and not self.stick
     if away then
         self.jump:ClearAllPoints()
-        self.jump:SetPoint("BOTTOMLEFT", self.frame, "BOTTOMLEFT", (self.rowW or 0) + 52, self.logBottom or 0)
+        self.jump:SetPoint("BOTTOMLEFT", self.frame, "BOTTOMLEFT", (self.rowW or 0) + 12, self.logBottom or 0)
         self.jump.badge:SetText(self.newCount > 0 and self.newCount or "")
         self.jump:Show()
     else
@@ -686,21 +779,24 @@ function P:UpdateJump()
     end
 end
 
+-- One wheel tick moves one pill, so the window always holds whole pills.
 function P:Scroll(delta)
-    local s = self.scroll
-    if not s or not s:IsShown() then return end
-    local range = s:GetVerticalScrollRange() or 0
-    local cur = s:GetVerticalScroll() or 0
-    s:SetVerticalScroll(math.max(0, math.min(range, cur - delta * 55)))
+    local n = #self.rows
+    if not self.open or n == 0 then return end
+    local cur = self.stick and n or (self.bottom or n)
+    local lowest = fitFromTop(self.rows, self.room or self:MaxLogHeight())
+    local want = math.max(math.min(lowest, n), math.min(n, cur - (delta > 0 and 1 or -1)))
+    self.bottom = want
+    self.stick = (want >= n)
+    if self.stick then self.newCount = 0 end
+    self:Layout()
     self:Touch()
 end
 
 function P:ToPresent()
     self.stick = true
     self.newCount = 0
-    local s = self.scroll
-    s:SetVerticalScroll(s:GetVerticalScrollRange() or 0)
-    self:UpdateJump()
+    self:Layout()
 end
 
 ------------------------------------------------------------------ rows (the log)
@@ -711,12 +807,13 @@ end
 
 function P:AddRow(k, m)
     local p = acquire()
-    p:SetParent(self.content)
+    p:SetParent(self.frame)
     fillPill(p, k, m, { chip = true })
-    p:Show()
+    p:Hide()   -- Layout shows only the pills that fit
     self.rows[#self.rows + 1] = p
     while #self.rows > 60 do
         release(table.remove(self.rows, 1))
+        if self.bottom and self.bottom > 1 then self.bottom = self.bottom - 1 end
     end
     return p
 end
@@ -739,7 +836,6 @@ function P:Render()
     self.stick = true
     self.newCount = 0
     self:Layout()
-    C_Timer.After(0, function() if P.stick then P:ToPresent() end end)
 end
 
 function P:ShowsMessage(k, m)
@@ -817,6 +913,7 @@ end
 function P:Touch()
     self.idleTok = (self.idleTok or 0) + 1
     local tok = self.idleTok
+    if not ns.db.tucked then return end   -- letters out: the chat you opened stays open
     C_Timer.After(ns.db.retractSeconds, function()
         if self.idleTok ~= tok or not self.open then return end
         self:Close()
@@ -839,6 +936,7 @@ function P:ShowSubs()
     end
     self.subsTok = (self.subsTok or 0) + 1
     local tok = self.subsTok
+    if not ns.db.tucked then return end
     C_Timer.After(6, function() if self.subsTok == tok then P:HideSubs() end end)
 end
 
@@ -993,27 +1091,27 @@ function P:OpenList(kind)
             entries = keep
         end
         local tg = acquire()
-        tg:SetParent(self.content)
+        tg:SetParent(self.frame)
         fillPill(tg, "whisper", { w = onlyOn and "Showing: online friends only" or "Showing: all friends",
             body = "Click to switch. Favorites stay on top." }, { person = true })
         tg:SetScript("OnMouseUp", function()
             ns.db.friendsOnline = not ns.db.friendsOnline
             P:OpenList("friends")
         end)
-        tg:Show()
+        tg:Hide()
         self.rows[#self.rows + 1] = tg
     end
     if #entries == 0 then
         local p = acquire()
-        p:SetParent(self.content)
+        p:SetParent(self.frame)
         fillPill(p, "whisper", { w = "Nobody here", body = kind == "friends" and (ns.db.friendsOnline and "None of your friends are online." or "You have no Battle.net friends yet.") or "No guild members are online." },
             { person = true })
-        p:Show()
+        p:Hide()
         self.rows[#self.rows + 1] = p
     end
     for _, e in ipairs(entries) do
         local p = acquire()
-        p:SetParent(self.content)
+        p:SetParent(self.frame)
         local m = { w = (e.fav and "* " or "") .. (e.bnName or e.name), bn = e.bnid ~= nil, cls = e.cls, lvl = e.lvl, bnchar = e.charName, body = e.zone or "" }
         fillPill(p, "whisper", m, { person = true })
         p:SetScript("OnMouseUp", function()
@@ -1025,12 +1123,12 @@ function P:OpenList(kind)
             end
             P:OpenConvo(c)
         end)
-        p:Show()
+        p:Hide()
         self.rows[#self.rows + 1] = p
     end
     self.stick = false
+    self.toTop = true   -- a list starts at its first entry
     self:Layout()
-    self.scroll:SetVerticalScroll(0)
     ns.Dock:Refresh()
     self:Touch()
 end
@@ -1097,7 +1195,15 @@ local function takeOver(eb)
 end
 
 local function openOurs(prefill)
-    if not (ns.db and ns.db.hideBlizzard and P.frame) or P.typing then return end
+    if not (ns.db and ns.db.hideBlizzard and P.frame) then return end
+    if P.typing then
+        -- the oval is still open but lost the keyboard (you tabbed away and back): Enter gives it back
+        if P.edit and P.edit.box and not P.edit.box:HasFocus() then
+            P.edit.box:SetFocus()
+            P:Touch()
+        end
+        return
+    end
     P:OpenChannel(P.last or "general")
     if prefill and P.typing then
         P.edit.box:SetText(prefill)
