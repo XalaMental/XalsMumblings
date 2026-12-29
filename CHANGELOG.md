@@ -1,5 +1,19 @@
 # Xal's Mumblings - Changelog
 
+## 1.3.0 - December 29, 2026
+
+---
+
+A couple of little things that make chat nicer to live with: you can grab a web link without digging it out of a message, and you'll notice when somebody says your name. I also gave Retail some love. Thanks for being part of the Xal family.
+
+### 🆕 New
+- Web addresses and Discord invites in chat are clickable: click one and copy just the address
+- A pop-up circle when someone says your name in a channel you don't have open. You can turn it off in Settings
+
+### 🔧 Fixed
+- Sending messages on Retail now uses the game's current commands
+- Ready for Retail 12.1.7 and 12.2
+
 ## 1.2.0 - December 23, 2026
 
 ---
