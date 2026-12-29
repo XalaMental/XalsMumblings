@@ -9,7 +9,7 @@ globals = {
 
 read_globals = {
     "CreateFrame", "UIParent", "GetTime", "time", "date", "wipe", "hooksecurefunc", "print",
-    "C_Timer", "C_FriendList", "C_BattleNet", "C_GuildInfo", "Settings",
+    "C_Timer", "C_ChatInfo", "C_FriendList", "C_BattleNet", "C_GuildInfo", "Settings",
     "issecretvalue", "Ambiguate", "GetPlayerInfoByGUID", "UnitName", "UnitClass", "UnitLevel", "UnitExists",
     "IsInGuild", "GetNumGuildMembers", "GetGuildRosterInfo", "IsInRaid", "IsInGroup", "LE_PARTY_CATEGORY_INSTANCE",
     "GetChannelList", "SendChatMessage", "BNSendWhisper", "BNGetNumFriends",
