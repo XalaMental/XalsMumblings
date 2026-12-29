@@ -217,6 +217,43 @@ local function measureText(font, size, text)
     return M:GetStringWidth(), M
 end
 
+-- Web addresses become clickable. The game can't open a browser, so a click puts the address in the copy box.
+local URL_TYPE = "xmurl:"
+local URL_STARTS = { "https?://", "www%.", "discord%.gg/", "discord%.com/invite/" }
+
+local function linkifyPlain(s)
+    local out, pos = "", 1
+    while true do
+        local first
+        for _, pat in ipairs(URL_STARTS) do
+            local a = s:find(pat, pos)
+            if a and (not first or a < first) then first = a end
+        end
+        if not first then return out .. s:sub(pos) end
+        local url = s:match("^[^%s|<>\"]+", first) or ""
+        url = url:gsub("[%.,;:!%?%)%]}']+$", "")
+        -- "www." on its own is not an address
+        if url:find("%.[%w%-]") then
+            out = out .. s:sub(pos, first - 1) .. "|cff66ccff|H" .. URL_TYPE .. url .. "|h" .. url .. "|h|r"
+            pos = first + #url
+        else
+            out = out .. s:sub(pos, first)
+            pos = first + 1
+        end
+    end
+end
+
+-- Links the game already made (items, quests...) are left exactly as they are.
+local function linkify(body)
+    local out, pos = "", 1
+    while true do
+        local a, b = body:find("|H.-|h.-|h", pos)
+        if not a then return out .. linkifyPlain(body:sub(pos)) end
+        out = out .. linkifyPlain(body:sub(pos, a - 1)) .. body:sub(a, b)
+        pos = b + 1
+    end
+end
+
 -- Which link (quest, item, spell...) sits under the mouse in a pill's text. Works out where the words fall
 -- line by line, the same way the text wraps, then finds the letter under the cursor.
 local function linkUnderMouse(p)
@@ -258,6 +295,19 @@ local function linkUnderMouse(p)
                 cur.e = we - 1
             end
         end
+        -- a word wider than the pill (a long web address) runs on over the next lines
+        M:SetText(plain:sub(cur.s, cur.e))
+        while M:GetStringWidth() > limit and cur.e > cur.s do
+            local cut = cur.s
+            for c = cur.s + 1, cur.e do
+                M:SetText(plain:sub(cur.s, c))
+                if M:GetStringWidth() > limit then break end
+                cut = c
+            end
+            lines[#lines + 1] = { s = cur.s, e = cut }
+            cur = { s = cut + 1, e = cur.e }
+            M:SetText(plain:sub(cur.s, cur.e))
+        end
     end
     if cur then lines[#lines + 1] = cur end
     local line = lines[lineNo]
@@ -294,6 +344,11 @@ function P.HoverLinks(p)
     p.hovLink = link
     if link then
         GameTooltip:SetOwner(p, "ANCHOR_CURSOR")
+        if link:sub(1, #URL_TYPE) == URL_TYPE then
+            GameTooltip:SetText("Click to copy")
+            GameTooltip:Show()
+            return
+        end
         local ok, err = pcall(GameTooltip.SetHyperlink, GameTooltip, link)
         if not ok then
             GameTooltip:ClearLines()
@@ -308,6 +363,10 @@ end
 function P.ClickLink(p, button)
     local r = linkUnderMouse(p)
     if not r then return false end
+    if r.link:sub(1, #URL_TYPE) == URL_TYPE then
+        P:ShowCopy(p, r.link:sub(#URL_TYPE + 1))
+        return true
+    end
     SetItemRef(r.link, "|H" .. r.link .. "|h" .. r.text .. "|h", button or "LeftButton")
     return true
 end
@@ -374,7 +433,8 @@ local function fillPill(p, k, m, opts)
     p.tx:SetFont(font, size, "")
     p.tx:SetSpacing(ns.MsgSpacing(size))
     p.tx:SetTextColor(bodyColor[1], bodyColor[2], bodyColor[3])
-    local body = opts.person and (m.body or "") or (m.t or "")
+    local body = opts.person and (m.body or "") or linkify(m.t or "")
+    if p.tx.SetNonSpaceWrap then p.tx:SetNonSpaceWrap(true) end
     p.tx:SetText(body)
     p.linkBody = (not opts.person and body:find("|H", 1, true)) and body or nil
     if p.linkBody then
@@ -902,7 +962,14 @@ end
 function P:ShowCopy(pill, text)
     local cp = self.copyPop
     cp:ClearAllPoints()
-    cp:SetPoint("BOTTOMLEFT", pill, "TOPLEFT", 0, 6)
+    -- placed where the pill is now rather than tied to it, so the box stays put if the pill fades away
+    local left, top = pill:GetLeft(), pill:GetTop()
+    if left and top then
+        local s = pill:GetEffectiveScale() / cp:GetEffectiveScale()
+        cp:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", left * s, top * s + 6)
+    else
+        cp:SetPoint("BOTTOMLEFT", pill, "TOPLEFT", 0, 6)
+    end
     cp.box:SetText(text)
     cp:Show()
     cp.box:SetFocus()
@@ -982,6 +1049,7 @@ local function openCommon(self, k)
 end
 
 function P:OpenChannel(k)
+    if ns.Dock and ns.Dock.circles then ns.Dock:ClearWhisper("n:" .. k) end
     openCommon(self, k)
     self.target, self.listKind = nil, nil
     ns.unread[k] = 0
