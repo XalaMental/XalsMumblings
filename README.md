@@ -21,6 +21,8 @@ tuck away until something arrives for them.
 - A Loot tab that collects what you pick up, with a Show and Pop-up choice for every kind of item, saved for each character
 - Per-item quiet mode: keep a message type in a tab's log with no count and no pop-out
 - Links in chat work: click a quest, item or spell link, or hover it for its tooltip
+- Web addresses and Discord invites are clickable, ready to copy
+- A pop-up circle when someone says your name (you can turn it off)
 - A short setup walkthrough the first time you log in
 - Text size, font style and font choices with a live preview, 36 fonts in six styles
 - Hover a message to copy it
