@@ -755,7 +755,14 @@ local function build(host)
     words:SetScript("OnEscapePressed", words.ClearFocus)
     words:SetScript("OnEnterPressed", words.ClearFocus)
     words:SetScript("OnTextChanged", function(self, user) if user then db.spamWords = self:GetText() end end)
-    ct:SetHeight(c8y + 156 + 24)
+    -- Name pop-up
+    local c9y = c8y + 156 + 16
+    local c9 = card(ct, c9y, 80)
+    label(c9, "Your name", 14, C.acc[1], C.acc[2], C.acc[3]):SetPoint("TOPLEFT", 16, -14)
+    local nameCb = makeCheck(c9, function() return db.namePop end, function(v) db.namePop = v end)
+    nameCb:SetPoint("TOPLEFT", 16, -40)
+    label(c9, "Pop up when someone says your name", 13):SetPoint("LEFT", nameCb, "RIGHT", 4, 0)
+    ct:SetHeight(c9y + 80 + 24)
 end
 function ns.OpenSettings()
     if not ns.category then return end
