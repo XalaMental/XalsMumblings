@@ -215,10 +215,7 @@ local function initials(c, m)
     return string.upper(first .. last)
 end
 
-function Dock:WhisperCircle(m)
-    local key = m.conv
-    if not key then return end
-    local c = ns.convos[key]
+function Dock:CircleButton(key)
     local b = self.circles[key]
     if not b then
         b = CreateFrame("Button", nil, self.anchor)
@@ -236,6 +233,12 @@ function Dock:WhisperCircle(m)
         b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
         b:SetScript("OnClick", function(s, btn)
             if btn == "RightButton" then Dock:CloseWhisper(s.key) return end
+            if s.channel then
+                local k = s.channel
+                Dock:ClearWhisper(s.key)
+                if ns.Panel then ns.Panel:OpenChannel(k) end
+                return
+            end
             local cv = ns.convos[s.key]
             if cv then ns.Panel:OpenConvo(cv) else Dock:ClearWhisper(s.key) end
         end)
@@ -258,6 +261,31 @@ function Dock:WhisperCircle(m)
         b:SetScript("OnLeave", function(s) if not s.close:IsMouseOver() then s.close:Hide() end end)
         self.circles[key] = b
     end
+    return b
+end
+
+-- Someone said your name: a circle in that channel's color, one per channel. Clicking opens the channel.
+function Dock:NameCircle(k, m)
+    if not ns.CH[k] then return end
+    local b = self:CircleButton("n:" .. k)
+    b.channel = k
+    b.said = (b.said or 0) + 1
+    local col = ns.CH[k].c
+    b.shape:SetColors({ col[1] * 0.35, col[2] * 0.35, col[3] * 0.35, 1 }, col)
+    b.text:SetText(initials(nil, m))
+    b.text:SetTextColor(col[1], col[2], col[3])
+    b.count:SetText(b.said)
+    b.count:SetTextColor(col[1], col[2], col[3])
+    b:Show()
+    if not b.pulse:IsPlaying() then b.pulse:Play() end
+    self:PlaceCircles()
+end
+
+function Dock:WhisperCircle(m)
+    local key = m.conv
+    if not key then return end
+    local c = ns.convos[key]
+    local b = self:CircleButton(key)
     local col = c and c.cls and RAID_CLASS_COLORS and RAID_CLASS_COLORS[c.cls]
     col = col and { col.r, col.g, col.b } or ns.CH.whisper.c
     b.shape:SetColors({ col[1] * 0.35, col[2] * 0.35, col[3] * 0.35, 1 }, col)
