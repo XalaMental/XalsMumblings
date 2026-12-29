@@ -135,6 +135,7 @@ ns.DEFAULTS = {
     fixedWidth = 380,
     faded = {},              -- letters set to fade when quiet (still clickable, light up when something arrives)
     setupDone = false,       -- the first-start setup walkthrough
+    namePop = true,          -- pop a circle when someone says your name
     spamOn = false,          -- hide repeats and blocked words in Main and Trade
     spamWords = "",          -- comma separated
     pillSeconds = 3,
@@ -513,6 +514,22 @@ local function isSpam(author, text)
     return last ~= nil and now - last < 600
 end
 
+-- Your character's name as a whole word, any capitals.
+local function saysMyName(text)
+    local me = UnitName("player")
+    if not me then return false end
+    local low, want = text:lower(), me:lower()
+    local from = 1
+    while true do
+        local a, b = low:find(want, from, true)
+        if not a then return false end
+        local before, after = low:sub(a - 1, a - 1), low:sub(b + 1, b + 1)
+        if a == 1 then before = "" end
+        if not before:find("[%a\128-\255]") and not after:find("[%a\128-\255]") then return true end
+        from = b + 1
+    end
+end
+
 local function fromPlayer(tabs, author, guid, text, kind, id)
     if not readable(text) or not readable(author) then return end
     local name = ns.Short(author)
@@ -529,8 +546,19 @@ local function fromPlayer(tabs, author, guid, text, kind, id)
     ns.RefreshRoster()
     local known = ns.levels[name]
     local cls = classFromGUID(guid) or (known and known.cls)
-    addToTabs(tabs, { w = name, cls = cls, lvl = known and known.lvl, t = text, ts = time(),
-                      me = (name == UnitName("player")), full = author }, kind, id)
+    local msg = { w = name, cls = cls, lvl = known and known.lvl, t = text, ts = time(),
+                  me = (name == UnitName("player")), full = author }
+    addToTabs(tabs, msg, kind, id)
+    if ns.db.namePop and not msg.me and saysMyName(text) and ns.Dock and ns.Dock.anchor then
+        -- one circle for the message, on the first tab showing it that is not set to quiet
+        for _, k in ipairs(tabs) do
+            local cfg = ns.db.tabs[k]
+            if not (cfg and kind and cfg[kind] and cfg[kind][id] == "quiet") then
+                if not (ns.Panel and ns.Panel.open == k) then ns.Dock:NameCircle(k, msg) end
+                break
+            end
+        end
+    end
 end
 
 local H = {}
@@ -719,20 +747,28 @@ function ns.ToLabel(k, convo)
     return "To " .. ns.CH[k].name .. ":"
 end
 
+-- Newer game versions moved sending; use the new call where it exists, the old one otherwise.
+local function sendChat(...)
+    if C_ChatInfo and C_ChatInfo.SendChatMessage then C_ChatInfo.SendChatMessage(...) else SendChatMessage(...) end
+end
+local function sendBN(id, text)
+    if C_BattleNet and C_BattleNet.SendWhisper then C_BattleNet.SendWhisper(id, text) else BNSendWhisper(id, text) end
+end
+
 -- Send text typed in the oval to wherever this tab is set to send.
 function ns.Send(k, text, convo)
     if not text or text == "" then return end
     if text:sub(1, 1) == "/" then
         local eb = ChatFrame1EditBox or (DEFAULT_CHAT_FRAME and DEFAULT_CHAT_FRAME.editBox)
-        if eb and ChatEdit_SendText then
+        if eb and (eb.SendText or ChatEdit_SendText) then
             eb:SetText(text)
-            ChatEdit_SendText(eb, 1)
+            if eb.SendText then eb:SendText(1) else ChatEdit_SendText(eb, 1) end
         end
         return
     end
     if k == "whisper" then
         if not convo then return end
-        if convo.bnid then BNSendWhisper(convo.bnid, text) else SendChatMessage(text, "WHISPER", nil, convo.name) end
+        if convo.bnid then sendBN(convo.bnid, text) else sendChat(text, "WHISPER", nil, convo.name) end
         return
     end
     local cfg = ns.db.tabs[k]
@@ -741,18 +777,18 @@ function ns.Send(k, text, convo)
     local key = to:match("^CHANNEL:(.+)$")
     if key then
         local id = channelId(key)
-        if id then SendChatMessage(text, "CHANNEL", nil, id)
+        if id then sendChat(text, "CHANNEL", nil, id)
         else ns.Say("You are not in the " .. ns.ChanLabel(key) .. " channel here.") end
     elseif to == "GUILD" then
-        if IsInGuild and IsInGuild() then SendChatMessage(text, "GUILD") else ns.Say("You are not in a guild.") end
+        if IsInGuild and IsInGuild() then sendChat(text, "GUILD") else ns.Say("You are not in a guild.") end
     elseif to == "AUTO" then
         local ct
         if IsInRaid and IsInRaid() then ct = "RAID"
         elseif IsInGroup and LE_PARTY_CATEGORY_INSTANCE and IsInGroup(LE_PARTY_CATEGORY_INSTANCE) then ct = "INSTANCE_CHAT"
         elseif IsInGroup and IsInGroup() then ct = "PARTY" end
-        if ct then SendChatMessage(text, ct) else ns.Say("You are not in a group.") end
+        if ct then sendChat(text, ct) else ns.Say("You are not in a group.") end
     else
-        SendChatMessage(text, to)   -- SAY, YELL, EMOTE, OFFICER, PARTY, RAID, RAID_WARNING, INSTANCE_CHAT
+        sendChat(text, to)   -- SAY, YELL, EMOTE, OFFICER, PARTY, RAID, RAID_WARNING, INSTANCE_CHAT
     end
 end
 ------------------------------------------------------------------ rounded shapes
