@@ -1,5 +1,14 @@
 # Xal's Mumblings - Changelog
 
+## 1.3.1 - December 30, 2026
+
+---
+
+Your name isn't the only thing worth looking up for, so now you can give the pop-up your own words, like a nickname. Thanks for being part of the Xal family.
+
+### 🆕 New
+- Add your own words to the name pop-up in Settings, separated by commas, and get the same circle when someone says one
+
 ## 1.3.0 - December 29, 2026
 
 ---
