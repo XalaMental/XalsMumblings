@@ -136,6 +136,7 @@ ns.DEFAULTS = {
     faded = {},              -- letters set to fade when quiet (still clickable, light up when something arrives)
     setupDone = false,       -- the first-start setup walkthrough
     namePop = true,          -- pop a circle when someone says your name
+    nameWords = "",          -- your own words for that circle, comma separated
     spamOn = false,          -- hide repeats and blocked words in Main and Trade
     spamWords = "",          -- comma separated
     pillSeconds = 3,
@@ -514,11 +515,8 @@ local function isSpam(author, text)
     return last ~= nil and now - last < 600
 end
 
--- Your character's name as a whole word, any capitals.
-local function saysMyName(text)
-    local me = UnitName("player")
-    if not me then return false end
-    local low, want = text:lower(), me:lower()
+-- One word or phrase standing on its own (not inside a longer word), any capitals.
+local function hasWord(low, want)
     local from = 1
     while true do
         local a, b = low:find(want, from, true)
@@ -528,6 +526,18 @@ local function saysMyName(text)
         if not before:find("[%a\128-\255]") and not after:find("[%a\128-\255]") then return true end
         from = b + 1
     end
+end
+
+-- Your character's name, or one of the words you added.
+local function saysMyName(text)
+    local low = text:lower()
+    local me = UnitName("player")
+    if me and hasWord(low, me:lower()) then return true end
+    for word in (ns.db.nameWords or ""):lower():gmatch("[^,]+") do
+        word = word:match("^%s*(.-)%s*$")
+        if word ~= "" and hasWord(low, word) then return true end
+    end
+    return false
 end
 
 local function fromPlayer(tabs, author, guid, text, kind, id)
